@@ -119,6 +119,17 @@
     if (prev) { try { c.mp.SetCurrentFolder(prev); } catch (e) {} }
     return items;
   }
+  function itemKey(it) {
+    try { var id = it.GetUniqueId(); if (id) return String(id); } catch (e) {}
+    try { return it.GetStart() + ":" + it.GetEnd() + ":" + it.GetName(); } catch (e) { return String(Math.random()); }
+  }
+  function srtFirstCueSec(p) {
+    try {
+      var m = String(_fs.readFileSync(p, "utf8")).match(/(\d+):(\d+):(\d+)[,.](\d+)\s*-->/);
+      if (m) return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / Math.pow(10, m[4].length);
+    } catch (e) {}
+    return null;
+  }
   function trackItems(c, type, idx0) {
     try { return arr(c.tl.GetItemListInTrack(type, idx0 + 1)); } catch (e) { return []; }
   }
@@ -452,14 +463,24 @@
     var items = importInto(c, binFolder(c, "Upasirasi"), [srtPath]);
     if (!items.length) return fail("IMPORT_FALSE", "Resolve couldn't import the subtitle file. It's saved at " + srtPath + ".");
     if (!trackCount(c, "subtitle")) { try { c.tl.AddTrack("subtitle"); } catch (e) {} }
+    var before = {};
+    trackItems(c, "subtitle", 0).forEach(function (it) { before[itemKey(it)] = true; });
     var placed = [];
     try { placed = arr(c.mp.AppendToTimeline([{ mediaPoolItem: items[0], recordFrame: startFrame(c), trackIndex: 1 }])); } catch (e) {}
+    var added = trackItems(c, "subtitle", 0).filter(function (it) { return !before[itemKey(it)]; });
     var onSub = placed.some(function (it) {
       try { return String(arr(it.GetTrackTypeAndIndex())[0]).toLowerCase() === "subtitle"; } catch (e) { return false; }
     });
-    if (!onSub) {
+    var drag = " Drag “" + srtName + "” from the Media Pool (bin “Upasirasi”) onto the subtitle track, dropping it at the very start of the timeline, and the subtitles line up with the video.";
+    if (!onSub || !added.length) {
       if (placed.length) { try { c.tl.DeleteClips(placed); } catch (e) {} }
-      return fail("CAPTRACK_FALSE", "The subtitles are in the Media Pool (bin “Upasirasi”), but Resolve's API couldn't put them on a subtitle track. Drag “" + srtName + "” from the Media Pool onto the timeline.");
+      return fail("CAPTRACK_FALSE", "Resolve's API couldn't put the subtitles on a subtitle track." + drag);
+    }
+    var first = srtFirstCueSec(srtPath), got = Infinity;
+    added.forEach(function (it) { try { got = Math.min(got, it.GetStart()); } catch (e) {} });
+    if (first !== null && isFinite(got) && Math.abs(got - tlFrame(c, first)) > 2) {
+      try { c.tl.DeleteClips(added); } catch (e) {}
+      return fail("SUB_POSITION", "Resolve's scripting API always adds subtitle files after the last clip on the timeline, so Upasirasi took them back out." + drag + " Styled captions are placed at the right times automatically.");
     }
     return { ok: true, attempts: ["resolve: subtitle track"] };
   };
@@ -487,9 +508,12 @@
       var mpi = byName[it.name];
       if (!mpi) { failed.push(it.name + ": not in bin"); return; }
       var len = Math.max(1, Math.round((it.end - it.start) * fps));
-      var res = [];
+      var res = [], marked = false;
+      try { marked = mpi.SetMarkInOut(0, len - 1) === true; } catch (e) {}
+      var info = { mediaPoolItem: mpi, mediaType: 1, trackIndex: job.vTrack + 1, recordFrame: tlFrame(c, it.start) };
+      if (!marked) { info.startFrame = 0; info.endFrame = len - 1; }
       try {
-        res = arr(c.mp.AppendToTimeline([{ mediaPoolItem: mpi, startFrame: 0, endFrame: len - 1, mediaType: 1, trackIndex: job.vTrack + 1, recordFrame: tlFrame(c, it.start) }]));
+        res = arr(c.mp.AppendToTimeline([info]));
       } catch (e) { failed.push(it.name + ": " + e); return; }
       if (!res.length) { failed.push(it.name + ": Resolve didn't place it"); return; }
       try { if (res[0].GetDuration() < len) short++; } catch (e) {}
