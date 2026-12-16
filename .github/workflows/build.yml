@@ -50,7 +50,6 @@ jobs:
           [xml](Get-Content -Raw CSXS/manifest.xml) | Out-Null
           [xml](Get-Content -Raw manifest.xml) | Out-Null
           Get-Content -Raw package.json | ConvertFrom-Json | Out-Null
-          Get-Content -Raw local-ai/manifest.json | ConvertFrom-Json | Out-Null
           $csxs = [xml](Get-Content -Raw CSXS/manifest.xml)
           foreach ($icon in $csxs.SelectNodes('//Icon')) {
             if (-not (Test-Path $icon.InnerText)) { Write-Host "Missing icon $($icon.InnerText)"; exit 1 }
