@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="css/fonts.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10" />
+  <path d="M7 17 17 7" /></symbol><symbol id="i-audio-lines" viewBox="0 0 24 24"><path d="M2 10v3" />
+  <path d="M6 6v11" />
+  <path d="M10 3v18" />
+  <path d="M14 8v7" />
+  <path d="M18 5v13" />
+  <path d="M22 10v3" /></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol><symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol><symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol><symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" />
+  <path d="m16 9-5.5 5.5L8 12" /></symbol><symbol id="i-circle-play" viewBox="0 0 24 24"><path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z" />
+  <circle cx="12" cy="12" r="10" /></symbol><symbol id="i-clapperboard" viewBox="0 0 24 24"><path d="m12.296 3.464 3.02 3.956" />
+  <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z" />
+  <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  <path d="m6.18 5.276 3.1 3.899" /></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3" />
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  <path d="m7 10 5 5 5-5" /></symbol><symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" />
+  <circle cx="19" cy="12" r="1" />
+  <circle cx="5" cy="12" r="1" /></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+  <circle cx="12" cy="12" r="3" /></symbol><symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+  <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+  <path d="m2 2 20 20" /></symbol><symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" /></symbol><symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" />
+  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+  <path d="M2 12h20" /></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" />
+  <path d="M12 16v-4" />
+  <path d="M12 8h.01" /></symbol><symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+  <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
+  <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
+  <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+  <path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol><symbol id="i-merge" viewBox="0 0 24 24"><path d="m8 6 4-4 4 4" />
+  <path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22" />
+  <path d="m20 22-5-5" /></symbol><symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3" />
+  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+  <rect x="9" y="2" width="6" height="13" rx="3" /></symbol><symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z" />
+  <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+  <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+  <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+  <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /></symbol><symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1" />
+  <rect x="5" y="3" width="5" height="18" rx="1" /></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+  <path d="m15 5 4 4" /></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" />
+  <path d="M12 5v14" /></symbol><symbol id="i-redo-2" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5" />
+  <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13" /></symbol><symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <path d="M21 3v5h-5" />
+  <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+  <path d="M8 16H3v5" /></symbol><symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3" />
+  <path d="M8.12 8.12 12 12" />
+  <path d="M20 4 8.12 15.88" />
+  <circle cx="6" cy="18" r="3" />
+  <path d="M14.8 14.8 20 20" /></symbol><symbol id="i-triangle-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+  <path d="M12 9v4" />
+  <path d="M12 17h.01" /></symbol><symbol id="i-type" viewBox="0 0 24 24"><path d="M12 4v16" />
+  <path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" />
+  <path d="M9 20h6" /></symbol><symbol id="i-undo-2" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5" />
+  <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" /></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" />
+  <path d="m6 6 12 12" /></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></symbol></svg>
+
+  <div class="app" id="mainApp">
+
+    <div class="chrome-top">
+      <header class="topbar">
+        <div class="mark" aria-hidden="true">උ</div>
+        <div class="tb-title">
+          <span class="tb-name">Upasirasi</span>
+          <span class="tb-sub lbl">Sinhala subtitles and captions</span>
+        </div>
+        <button type="button" class="icon-btn" data-tab="settings" title="Settings" aria-label="Settings"><svg class="i"><use href="#i-sliders"/></svg><span class="notif-dot" id="settingsUpdateDot" style="display:none;"></span></button>
+        <div class="menu-wrap">
+          <button type="button" class="icon-btn" id="toolsMenuBtn" title="More tools" aria-label="More tools" aria-haspopup="true" aria-expanded="false"><svg class="i"><use href="#i-ellipsis"/></svg><span class="notif-dot" id="homeUpdateDot" style="display:none;"></span></button>
+          <div class="menu" id="toolsMenu" role="menu">
+            <button type="button" class="menu-item" role="menuitem" data-tab="editor">Fine-tune timing</button>
+            <button type="button" class="menu-item" role="menuitem" data-tab="voice">Text to speech</button>
+            <button type="button" class="menu-item" role="menuitem" data-tab="converter">Font converter</button>
+            <div class="menu-sep"></div>
+            <button type="button" class="menu-item" role="menuitem" data-tab="settings">Settings</button>
+            <button type="button" class="menu-item" role="menuitem" data-tab="about">About</button>
+          </div>
+        </div>
+      </header>
+
+      <nav class="stepper" id="stepper" aria-label="Steps">
+        <button type="button" class="st" data-tab="source"><span class="st-n">1</span><svg class="i st-ok"><use href="#i-check"/></svg>Source</button>
+        <button type="button" class="st" data-tab="generate"><span class="st-n">2</span><svg class="i st-ok"><use href="#i-check"/></svg>Transcribe</button>
+        <button type="button" class="st" data-tab="review"><span class="st-n">3</span><svg class="i st-ok"><use href="#i-check"/></svg>Review</button>
+        <button type="button" class="st" data-tab="animate"><span class="st-n">4</span><svg class="i st-ok"><use href="#i-check"/></svg>Style</button>
+        <button type="button" class="st" data-tab="place"><span class="st-n">5</span><svg class="i st-ok"><use href="#i-check"/></svg>Place</button>
+      </nav>
+
+      <div class="toolhead" id="toolHead" hidden>
+        <button type="button" class="btn btn-ghost btn-sm" id="toolBackBtn"><svg class="i"><use href="#i-chevron-left"/></svg>Back</button>
+        <span class="toolhead-title" id="toolTitle"></span>
+      </div>
+    </div>
+
+    <main class="content">
+
+      <div class="notices" id="notices">
+      <div class="notice notice-positive" id="successBanner" style="display:none;" role="status">
+        <svg class="i notice-ico"><use href="#i-circle-check"/></svg>
+        <div class="notice-body"><b id="successTitle">Transcription complete</b><div id="successMsg" class="notice-msg"></div></div>
+      </div>
+
+      <div class="notice notice-negative" id="errorBanner" style="display:none;" role="alert">
+        <svg class="i notice-ico"><use href="#i-triangle-alert"/></svg>
+        <div class="notice-body"><b>Something went wrong</b><div id="errorMsg" class="notice-msg"></div></div>
+      </div>
+      <div class="notice notice-info" id="applyBanner" style="display:none;" role="status">
+        <div class="notice-body"><div id="applyMsg" class="notice-msg"></div></div>
+      </div>
+      <div id="animStatus">
+        <div class="progress-wrap" id="animProgressWrap" style="display:none;" role="status">
+          <div class="progress-line"><span class="spin"></span><span id="animProgressLabel">Placing clips…</span></div>
+        </div>
+        <div class="notice notice-positive" id="animSuccessBanner" style="display:none;" role="status">
+          <svg class="i notice-ico"><use href="#i-circle-check"/></svg>
+          <div class="notice-body"><b id="animSuccessTitle">Animated captions added</b><div class="notice-msg" id="animSuccessMsg"></div></div>
+        </div>
+        <div class="notice notice-info" id="animStopBanner" style="display:none;" role="status">
+          <svg class="i notice-ico"><use href="#i-info"/></svg>
+          <div class="notice-body"><b>Placing stopped</b><div class="notice-msg" id="animStopMsg"></div></div>
+        </div>
+        <div class="notice notice-negative" id="animErrorBanner" style="display:none;" role="alert">
+          <svg class="i notice-ico"><use href="#i-triangle-alert"/></svg>
+          <div class="notice-body"><b>Couldn't add animated captions</b><div class="notice-msg" id="animErrorMsg"></div></div>
+        </div>
+      </div>
+      </div>
+
+      <section class="tab-page active" id="tab-source">
+        <div class="setup" id="setupCard" style="display:none;">
+          <div class="sec-head"><span class="sec-label">Finish setting up</span><span class="badge badge-warn ml-auto" id="setupCount">1 of 2</span></div>
+          <ul class="setup-list">
+            <li class="setup-row" id="setupKey">
+              <svg class="i setup-todo" data-state="todo"><use href="#i-triangle-alert"/></svg>
+              <svg class="i setup-ok" data-state="done" style="display:none;"><use href="#i-circle-check"/></svg>
+              <div class="min-w-0 flex-1"><div class="setup-title" data-todo="Add your Gemini API key" data-done="Gemini API key saved">Add your Gemini API key</div><div class="hint setup-sub">Required for Gemini transcription. Get one at aistudio.google.com.</div></div>
+              <button type="button" id="setupKeyBtn" class="btn btn-primary btn-sm">Add key</button>
+            </li>
+            <li class="setup-row" id="setupPreset">
+              <svg class="i setup-todo" data-state="todo"><use href="#i-triangle-alert"/></svg>
+              <svg class="i setup-ok" data-state="done" style="display:none;"><use href="#i-circle-check"/></svg>
+              <div class="min-w-0 flex-1"><div class="setup-title" data-todo="Set up audio export" data-done="Audio export ready">Set up audio export</div><div class="hint setup-sub">Finds a WAV export preset in Premiere or Media Encoder.</div></div>
+              <button type="button" id="setupPresetBtn" class="btn btn-primary btn-sm">Set up</button>
+            </li>
+          </ul>
+        </div>
+        <div class="setup-done" id="setupDone" style="display:none;">
+          <span><svg class="i setup-ok"><use href="#i-circle-check"/></svg>API key</span>
+          <span><svg class="i setup-ok"><use href="#i-circle-check"/></svg>Audio export</span>
+        </div>
+
+        <div class="sec">
+          <div class="sec-head">
+            <span class="sec-label">Audio source</span>
+            <button type="button" class="icon-btn ml-auto" id="refreshTracksBtn" aria-label="Refresh tracks" title="Refresh tracks"><svg class="i"><use href="#i-refresh-cw"/></svg></button>
+          </div>
+          <div class="radio-list" id="audioSourceTabs">
+            <button type="button" class="seg-btn is-on" data-value="-1">Whole timeline</button>
+            <button type="button" class="seg-btn" data-value="selection">Selected clip</button>
+            <button type="button" class="seg-btn" data-value="inout">In/Out range</button>
+          </div>
+          <p class="hint" id="trackHint">Choose the whole timeline, one audio track, the selected clip, or a range marked with In/Out points.</p>
+        </div>
+
+        <div class="sec" id="inOutRow" style="display:none;">
+          <span class="sec-label">Range</span>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="field">
+              <div class="field-row"><input id="inPointDisplay" class="input input-tc" readonly placeholder="Not set" aria-label="In point" /><button type="button" id="setInBtn" class="btn btn-sm" title="Use the current playhead position">Set</button></div>
+              <label class="hint" for="inPointDisplay">In point</label>
+            </div>
+            <div class="field">
+              <div class="field-row"><input id="outPointDisplay" class="input input-tc" readonly placeholder="Not set" aria-label="Out point" /><button type="button" id="setOutBtn" class="btn btn-sm" title="Use the current playhead position">Set</button></div>
+              <label class="hint" for="outPointDisplay">Out point</label>
+            </div>
+          </div>
+          <p class="hint" id="inOutHint">Set In and Out at the playhead.</p>
+        </div>
+      </section>
+
+      <section class="tab-page" id="tab-generate">
+      <div class="progress-wrap" id="progressWrap" style="display:none;" role="status">
+        <div class="bar-head"><span id="progressLabel">Starting…</span><span id="progressPct">0%</span></div>
+        <div class="bar" id="progressBar"><i id="progressFill"></i></div>
+        <div class="steps">
+          <div class="step" data-step="export"><i></i>Export audio</div>
+          <div class="step" data-step="upload"><i></i>Send to Gemini</div>
+          <div class="step" data-step="parse"><i></i>Build subtitles</div>
+          <div class="step" data-step="translate" style="display:none;"><i></i>Translate</div>
+        </div>
+      </div>
+
+        <div class="sec" id="panelEngine">
+          <span class="sec-label">Engine</span>
+          <div class="seg seg-block" id="engineTabs">
+            <button type="button" class="seg-btn is-on" data-engine="gemini">Gemini</button>
+            <button type="button" class="seg-btn" data-engine="elevenlabs">ElevenLabs</button>
+            <button type="button" class="seg-btn" data-engine="local">Offline</button>
+          </div>
+          <p class="hint" id="engineHint">Uses your Gemini API key. Supports many languages.</p>
+        </div>
+
+        <div class="sec">
+          <span class="sec-label">Language</span>
+          <div class="form-row">
+            <label class="lbl" for="sourceLangSelect">Spoken</label>
+            <div class="select-wrap"><select id="sourceLangSelect" class="input"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+          </div>
+          <div class="form-row">
+            <label class="lbl" for="targetLangSelect">Subtitles</label>
+            <div class="select-wrap"><select id="targetLangSelect" class="input"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+          </div>
+          <div class="lang-summary" id="langSummary" aria-live="polite"></div>
+          <p class="hint" id="targetLangHint">Subtitles will be written in Sinhala, exactly as spoken.</p>
+        </div>
+
+      <details class="acc" id="moreOptions">
+        <summary>More options<span class="hint">cleanup &amp; AI model</span><svg class="i"><use href="#i-plus"/></svg></summary>
+        <div class="acc-body">
+          <div class="row-between">
+            <div class="row-text">
+              <label class="row-title" for="smartTranscribeToggle">Clean up the transcript</label>
+              <p class="hint">Removes fillers, adds punctuation and keeps English words in Latin script. Off: verbatim.</p>
+            </div>
+            <input type="checkbox" class="switch" id="smartTranscribeToggle" checked />
+          </div>
+          <div class="field">
+            <div class="flex items-center gap-2">
+              <span class="lbl">AI model</span>
+              <button type="button" class="btn btn-ghost btn-icon ml-auto" id="refreshSttModelsBtn" aria-label="Refresh list" title="Refresh list"><svg class="i"><use href="#i-refresh-cw"/></svg></button>
+            </div>
+            <div class="seg" id="sttModelModeTabs">
+              <button type="button" class="seg-btn is-on" data-mode="auto">Auto (recommended)</button>
+              <button type="button" class="seg-btn" data-mode="manual">Choose myself</button>
+            </div>
+            <div class="model-list" id="sttModelList">
+              <p class="hint">Add your Gemini API key in Settings to see the available models.</p>
+            </div>
+          </div>
+        </div>
+      </details>
+      </section>
+
+      <section class="tab-page" id="tab-review">
+        <div class="empty" id="reviewEmpty">
+          <svg class="i i-xl"><use href="#i-file-text"/></svg>
+          <div class="empty-title">No subtitles yet</div>
+          <p class="hint">Transcribe the audio or import an .srt / .vtt file.</p>
+          <div class="flex gap-2">
+            <button type="button" class="btn btn-primary btn-sm" data-tab="generate">Transcribe</button>
+            <button type="button" class="btn btn-sm" id="reviewImportBtn">Import .srt</button>
+          </div>
+        </div>
+
+        <div class="sec" id="previewSection" style="display:none;">
+          <div class="sec-head">
+            <span class="sec-label">Lines</span>
+            <span class="badge" id="segCount">0</span>
+            <div class="menu-wrap">
+              <button type="button" id="moreActionsMenu" class="icon-btn" aria-haspopup="true" aria-expanded="false" aria-label="More actions" title="More actions"><svg class="i"><use href="#i-ellipsis"/></svg></button>
+              <div class="menu" id="moreMenu" role="menu">
+                <button type="button" class="menu-item" role="menuitem" id="openEditorFromSegBtn">Fine-tune timing</button>
+                <button type="button" class="menu-item" role="menuitem" id="translateTargetBtn" title="Translate into the language chosen under Transcribe">Translate to the chosen language</button>
+                <button type="button" class="menu-item" role="menuitem" id="convertAllFmBtn">Convert to FM font (Sinhala)</button>
+                <button type="button" class="menu-item" role="menuitem" id="revertAllUniBtn" style="display:none;">Back to Unicode</button>
+                <div class="menu-sep"></div>
+                <button type="button" class="menu-item" role="menuitem" id="resetBtn">Start over</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="toolrow">
+            <span class="lbl">Line breaks</span>
+            <div class="seg" id="lineBreakTabs">
+              <button type="button" class="seg-btn is-on" data-mode="chars">Characters</button>
+              <button type="button" class="seg-btn" data-mode="words">Words</button>
+            </div>
+            <input type="number" id="segmentLen" class="input input-num" value="42" min="20" max="80" title="Max characters per line" aria-label="Max characters per line" />
+            <input type="number" id="wordsPerLine" class="input input-num" value="5" min="1" max="15" style="display:none;" title="Words per line" aria-label="Words per line" />
+          </div>
+
+          <p class="hint" id="convAllHint"></p>
+          <p class="hint" id="translateHint"></p>
+          <div id="segmentList" class="segment-list"></div>
+          <div class="toolrow">
+            <button type="button" class="btn btn-ghost btn-sm" id="nextEditorBtn"><svg class="i"><use href="#i-pencil"/></svg>Fine-tune timing</button>
+            <button type="button" class="btn btn-ghost btn-sm ml-auto" id="genAgainBtn" style="display:none;">Transcribe again</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-page" id="tab-animate">
+        <div class="sec-head look-head">
+          <span class="sec-label">Look</span>
+          <div class="seg seg-mini ml-auto" id="capSourceSeg" role="tablist" aria-label="Template source">
+            <button type="button" class="seg-btn" data-src="styled">Styles</button>
+            <button type="button" class="seg-btn" data-src="mogrt">My .mogrt</button>
+          </div>
+        </div>
+
+      <div class="panel" id="animNoSegmentsHint">
+        <div class="flex items-start gap-3"><svg class="i text-info mt-0.5"><use href="#i-info"/></svg><p class="hint">No subtitles yet. Transcribe or import an .srt file first.</p></div>
+        <div class="flex gap-2">
+          <button type="button" id="animGoGenerateBtn" class="btn btn-primary btn-sm" data-tab="generate">Create subtitles first</button>
+          <button type="button" id="animImportSrtBtn" class="btn btn-outline btn-sm">Import .srt</button>
+        </div>
+      </div>
+
+      <div class="anim-stage" id="animStage">
+        <div id="capHeroWrap">
+          <canvas id="capHero" width="640" height="360" aria-label="Live preview of the chosen style and animation"></canvas>
+          <p class="cap-hero-note" id="capNote"></p>
+        </div>
+        <div class="mogrt-stage" id="mogrtStage">
+          <svg class="i"><use href="#i-clapperboard"/></svg>
+          <div class="min-w-0"><b id="mogrtStageName">No template chosen</b><span class="hint block">No preview for .mogrt templates. The animation plays on the timeline.</span></div>
+        </div>
+        <div class="seg seg-block anim-tabs" id="animTabs" role="tablist" aria-label="Caption settings">
+          <button type="button" class="seg-btn is-on" data-atab="style" role="tab">Style</button>
+          <button type="button" class="seg-btn" data-atab="anim" role="tab">Animation</button>
+          <button type="button" class="seg-btn" data-atab="hook" role="tab">Hook</button>
+          <button type="button" class="seg-btn" data-atab="custom" role="tab">Customize</button>
+        </div>
+      </div>
+
+      <div class="anim-pane" data-apane="style">
+        <div id="capStyledBody">
+          <div class="mix-row">
+            <label class="mix-toggle" for="capMixToggle"><input type="checkbox" class="switch" id="capMixToggle" /><span class="row-title">Mix styles</span></label>
+            <div class="seg seg-mini ml-auto" id="capMixMode" role="tablist" aria-label="Mix order">
+              <button type="button" class="seg-btn is-on" data-mix="order" role="tab">In order</button>
+              <button type="button" class="seg-btn" data-mix="random" role="tab">Random</button>
+            </div>
+          </div>
+          <p class="hint mix-hint" id="capMixHint">Select several styles. Captions alternate between them.</p>
+          <div class="chips" id="capCats" role="toolbar" aria-label="Style categories"></div>
+          <div class="cap-gallery" id="capGallery"></div>
+        </div>
+        <div id="capMogrtBody" class="flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <span class="lbl">Your templates (assets/animations)</span>
+            <button type="button" class="btn btn-ghost btn-icon ml-auto" id="refreshAnimBtn" aria-label="Rescan library" title="Rescan library"><svg class="i"><use href="#i-refresh-cw"/></svg></button>
+          </div>
+        <p class="hint" id="animLibHint"></p>
+        <div class="anim-gallery" id="animGallery"></div>
+        </div>
+      </div>
+
+      <div class="anim-pane" data-apane="anim" hidden>
+        <div class="anim-slots" id="animSlots" role="tablist" aria-label="Animation slot">
+          <button type="button" class="slot-btn is-on" data-slot="in" role="tab"><span class="slot-lbl">In</span><span class="slot-val">None</span></button>
+          <button type="button" class="slot-btn" data-slot="emph" role="tab"><span class="slot-lbl">Emphasis</span><span class="slot-val">None</span></button>
+          <button type="button" class="slot-btn" data-slot="out" role="tab"><span class="slot-lbl">Out</span><span class="slot-val">Fade</span></button>
+        </div>
+        <div class="anim-gallery motion-gallery" id="motionGallery"></div>
+        <p class="hint anim-combo" id="animComboSum"></p>
+        <div class="row-between" id="wordByWordRow">
+          <div class="row-text">
+            <label class="row-title" for="wordByWordToggle">Word by word</label>
+            <p class="hint">Each word appears as it is spoken.</p>
+          </div>
+          <input type="checkbox" class="switch" id="wordByWordToggle" />
+        </div>
+      </div>
+
+      <div class="anim-pane flex flex-col gap-3" data-apane="hook" hidden>
+        <p class="hint">Tick <b>Hook</b> on subtitle lines in Fine-tune. Those lines are drawn in the hook style below instead of the caption style, at their own time.</p>
+        <div class="row-between">
+          <span class="lbl" id="hookCount">No lines marked yet.</span>
+          <button type="button" class="btn btn-outline btn-sm" id="hookOpenEditor">Mark lines in Fine-tune</button>
+        </div>
+        <div class="hook-lines" id="hookLines"></div>
+        <div class="cap-gallery" id="hookGallery"></div>
+        <div class="field">
+          <span class="lbl">Hook animation</span>
+          <div class="seg seg-block" id="hookAnimSeg" role="tablist" aria-label="Hook animation">
+            <button type="button" class="seg-btn is-on" data-hanim="build" role="tab">Build up</button>
+            <button type="button" class="seg-btn" data-hanim="words" role="tab">Word by word</button>
+            <button type="button" class="seg-btn" data-hanim="pop" role="tab">Pop</button>
+            <button type="button" class="seg-btn" data-hanim="none" role="tab">None</button>
+          </div>
+          <p class="hint" id="hookAnimHint"></p>
+        </div>
+        <div class="field">
+          <label class="lbl" for="hookY">Position <span id="hookYVal" class="text-muted"></span></label>
+          <input type="range" id="hookY" min="8" max="90" step="1" value="45" />
+        </div>
+      </div>
+
+      <div class="anim-pane flex flex-col gap-3" data-apane="custom" hidden>
+          <div id="capTweaks" class="flex flex-col gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <label class="flex items-center gap-2" title="Main text colour"><input type="color" id="capColor" class="swatch-custom" aria-label="Text colour" /><span class="lbl">Text</span></label>
+              <label class="flex items-center gap-2" title="Keyword / highlight colour"><input type="color" id="capAccent" class="swatch-custom" aria-label="Accent colour" /><span class="lbl">Accent</span></label>
+              <button type="button" class="btn btn-ghost btn-sm ml-auto" id="capResetColors" title="Back to the style's own colours">Reset colours</button>
+            </div>
+            <div class="field">
+              <label class="lbl" for="capScale">Size <span id="capScaleVal" class="text-muted"></span></label>
+              <input type="range" id="capScale" min="60" max="160" step="5" value="100" />
+            </div>
+            <div class="field">
+              <label class="lbl" for="capY">Position <span id="capYVal" class="text-muted"></span></label>
+              <input type="range" id="capY" min="10" max="95" step="1" value="70" />
+            </div>
+          </div>
+          <div class="row-between">
+            <div class="row-text">
+              <label class="row-title" for="animWordSplitToggle">Short captions</label>
+              <p class="hint">Splits lines into short groups of words.</p>
+            </div>
+            <input type="checkbox" class="switch" id="animWordSplitToggle" checked />
+          </div>
+          <div class="field" id="animWordsPerClipRow">
+            <label class="lbl" for="animWordsPerClip">Words per caption</label>
+            <input type="number" id="animWordsPerClip" class="input input-num" value="4" min="1" max="12" />
+            <p class="hint" id="animWordSplitPreview"></p>
+          </div>
+          <div class="sub-block" id="panelTextStyle">
+            <div class="panel-head">
+              <span class="panel-title">Fonts</span>
+              <button type="button" class="btn btn-ghost btn-icon ml-auto" id="styleRefreshFontsBtn" aria-label="Rescan fonts" title="Rescan installed fonts"><svg class="i"><use href="#i-refresh-cw"/></svg></button>
+              <input type="checkbox" class="switch" id="styleEnable" aria-label="Use my text style" />
+            </div>
+            <p class="hint" id="styleIntro">On: the fonts, size and colour below apply to every clip. Off: each template keeps its own.</p>
+            <div id="styleBody" class="flex flex-col gap-3">
+              <div class="field">
+                <label class="lbl" for="styleSiFamily">Sinhala font</label>
+                <div class="field-row">
+                  <div class="select-wrap"><select id="styleSiFamily" class="input"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+                  <div class="select-wrap" style="max-width:42%;"><select id="styleSiStyle" class="input" aria-label="Sinhala font style"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+                </div>
+                <p class="hint" id="styleSiHint"></p>
+              </div>
+              <div class="field" id="styleSi2Field">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="lbl" for="styleSi2Family">Accent Sinhala font</label>
+                  <input type="checkbox" class="switch" id="styleSi2On" aria-label="Use an accent Sinhala font" />
+                </div>
+                <div class="field-row">
+                  <div class="select-wrap"><select id="styleSi2Family" class="input"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+                  <div class="select-wrap" style="max-width:42%;"><select id="styleSi2Style" class="input" aria-label="Accent Sinhala font style"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+                </div>
+                <p class="hint">Second Sinhala font for highlighted words and hook titles.</p>
+              </div>
+              <div class="field">
+                <label class="lbl" for="styleEnFamily">English font</label>
+                <div class="field-row">
+                  <div class="select-wrap"><select id="styleEnFamily" class="input"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+                  <div class="select-wrap" style="max-width:42%;"><select id="styleEnStyle" class="input" aria-label="English font style"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+                </div>
+                <p class="hint">Used for English words and numbers in mixed lines.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2" id="styleLookRow">
+                <span class="lbl">Size</span>
+                <input type="number" id="styleSize" class="input input-num" min="10" max="400" placeholder="Auto" title="Font size (empty = template's size)" aria-label="Font size" />
+                <div class="seg" id="styleFlags">
+                  <button type="button" class="seg-btn" data-flag="bold" title="Bold"><b>B</b></button>
+                  <button type="button" class="seg-btn" data-flag="italic" title="Italic"><i>I</i></button>
+                  <button type="button" class="seg-btn" data-flag="caps" title="ALL CAPS (English)">AA</button>
+                </div>
+                <label class="flex items-center gap-2 ml-auto" title="Text colour (only for templates that expose a Color control)">
+                  <input type="checkbox" class="switch" id="styleColorOn" aria-label="Set text colour" />
+                  <input type="color" id="styleColor" class="swatch-custom" value="#ffffff" aria-label="Text colour" />
+                </label>
+              </div>
+              <div class="style-preview" id="stylePreview" aria-label="Preview"></div>
+              <p class="hint" id="styleStatus" role="status"></p>
+            </div>
+            <p class="hint" id="styleCaptionsNote">Captions added with <b>Add to timeline</b> (Captions track) can't be styled from a panel. Use Window &gt; Essential Graphics &gt; Track Style.</p>
+          </div>
+      </div>
+      </section>
+
+      <section class="tab-page" id="tab-place">
+        <div class="sec">
+          <span class="sec-label">Put captions on</span>
+          <div class="opt-list" id="placeMode">
+            <button type="button" class="opt" data-place="track">
+              <span class="radio" aria-hidden="true"></span>
+              <span class="opt-body"><span class="opt-title">Subtitle track</span><span class="opt-desc" id="placeTrackDesc">Editable captions on a caption track. Set the font in Window &gt; Captions.</span></span>
+            </button>
+            <button type="button" class="opt" data-place="styled">
+              <span class="radio" aria-hidden="true"></span>
+              <span class="opt-body"><span class="opt-title">Styled captions</span><span class="opt-desc">Rendered in the selected style and placed on a video track.</span></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sec" id="trackPop">
+          <div class="sec-head">
+            <span class="sec-label">Video track</span>
+            <button type="button" class="icon-btn ml-auto" id="trackRefreshBtn" aria-label="Refresh tracks" title="Refresh tracks"><svg class="i"><use href="#i-refresh-cw"/></svg></button>
+          </div>
+          <select id="animTrack" hidden aria-hidden="true"><option value="1">V2</option></select>
+          <div class="track-list" id="trackList"></div>
+          <p class="hint" id="trackPopHint">Pick an empty track. To add one: Sequence &gt; Add Tracks, then refresh.</p>
+        </div>
+
+        <div class="sec">
+          <span class="sec-label">Summary</span>
+          <div class="kv"><span>Lines</span><b id="sumLines">–</b></div>
+          <div class="kv"><span>Language</span><b id="sumLang">–</b></div>
+          <div class="kv"><span>Goes to</span><b id="sumTarget">–</b></div>
+        </div>
+      </section>
+
+      <section class="tab-page" id="tab-editor">
+      <p class="hint page-sub">Edit timing and text. Undock the panel for more room. Playback uses the transcribed audio only.</p>
+
+      <div class="notice notice-info editor-restore-banner" id="editorRestoreBanner" style="display:none;">
+        <div class="notice-body"><div class="notice-msg" id="editorRestoreMsg">A previous editing session was found.</div></div>
+        <div class="notice-actions">
+          <button type="button" id="editorRestoreBtn" class="btn btn-primary btn-sm">Restore</button>
+          <button type="button" id="editorDiscardDraftBtn" class="btn btn-outline btn-sm">Discard</button>
+        </div>
+      </div>
+
+      <div class="editor-empty" id="editorEmptyState">
+        <svg class="i i-xl"><use href="#i-pencil"/></svg>
+        <p class="display display-md">Nothing to edit yet</p>
+        <p class="hint mb-2">No subtitles to edit.</p>
+        <button type="button" id="editorGoGenerateBtn" class="btn btn-primary btn-sm" data-tab="generate">Create subtitles</button>
+      </div>
+
+      <div id="editorWorkspace" style="display:none;">
+        <div class="editor-toolbar">
+          <button type="button" id="editorPlayBtn" class="btn btn-outline btn-icon btn-sm" title="Play/Pause (Space)" aria-label="Play or pause"><svg class="i" id="editorPlayIconPlay"><use href="#i-play"/></svg><svg class="i" id="editorPlayIconPause" style="display:none;"><use href="#i-pause"/></svg></button>
+          <span class="editor-time" id="editorTimeDisplay">0:00 / 0:00</span>
+          <button type="button" id="editorUndoBtn" class="btn btn-outline btn-icon btn-sm" title="Undo (Ctrl+Z)" aria-label="Undo"><svg class="i"><use href="#i-undo-2"/></svg></button>
+          <button type="button" id="editorRedoBtn" class="btn btn-outline btn-icon btn-sm" title="Redo (Ctrl+Y)" aria-label="Redo"><svg class="i"><use href="#i-redo-2"/></svg></button>
+          <span class="editor-spacer"></span>
+          <span class="hint inline"><span class="editor-autosave-dot" id="editorAutosaveDot"></span><span id="editorAutosaveLabel">Not saved</span></span>
+        </div>
+
+        <div class="editor-findbar">
+          <input id="editorFindInput" class="input" placeholder="Find…" aria-label="Find" />
+          <input id="editorReplaceInput" class="input" placeholder="Replace with…" aria-label="Replace with" />
+          <button type="button" id="editorReplaceAllBtn" class="btn btn-outline btn-sm">Replace all</button>
+        </div>
+
+        <div class="waveform-wrap">
+          <canvas class="waveform-canvas" id="editorWaveform" width="640" height="64"></canvas>
+          <div class="waveform-playhead" id="editorPlayhead" style="left:0;"></div>
+        </div>
+        <div class="timeline-track" id="editorTimelineTrack"></div>
+        <audio id="editorAudioEl" preload="auto"></audio>
+
+        <p class="hint mb-3" id="editorKeyHint">Drag a block to move it, drag an edge to trim. Space: play/pause. Ctrl+Z / Ctrl+Y: undo / redo.</p>
+
+        <div id="editorSegList"></div>
+
+        <div class="action-bar">
+          <button type="button" id="editorApplyBtn" class="btn btn-primary btn-lg btn-block">Apply changes to subtitles</button>
+        </div>
+        <p class="hint" id="editorApplyHint"></p>
+      </div>
+      </section>
+
+      <section class="tab-page" id="tab-converter">
+      <p class="hint page-sub">Converts Sinhala Unicode text to FM Abhaya encoding.</p>
+
+      <div class="panel">
+        <div class="field">
+          <label class="lbl" for="uniInput">Your text (Unicode / යුනිකේත)</label>
+          <textarea id="uniInput" class="input" placeholder="Type or paste Sinhala text here…"></textarea>
+        </div>
+        <div class="field">
+          <label class="lbl" for="fmOutput">Converted (FM Abhaya)</label>
+          <textarea id="fmOutput" class="input fm-out" readonly placeholder="The converted text appears here…"></textarea>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" id="copyFmBtn" class="btn btn-primary btn-grow"><svg class="i"><use href="#i-copy"/></svg>Copy converted text</button>
+          <button type="button" id="clearConvBtn" class="btn btn-outline">Clear</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Add it to your timeline as a title</span></div>
+        <p class="hint">Adds the text as a title at the playhead. Requires assets/text_template.mogrt.</p>
+        <div class="tmpl-status" id="tmplStatus" role="status">Checking template…</div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="openAssetsBtn2" class="btn btn-outline btn-sm"><svg class="i"><use href="#i-folder-open"/></svg>Open assets folder</button>
+          <button type="button" id="getTemplateBtn" class="btn btn-outline btn-sm"><svg class="i"><use href="#i-download"/></svg>Get a free template</button>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="field">
+            <label class="lbl" for="gfxTrack">Video track</label>
+            <div class="select-wrap"><select id="gfxTrack" class="input"><option value="0">V1</option><option value="1">V2</option><option value="2">V3</option></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+          </div>
+          <div class="field">
+            <label class="lbl" for="gfxDuration">Length (seconds)</label>
+            <input type="number" id="gfxDuration" class="input" value="4" min="1" max="60" />
+          </div>
+        </div>
+        <button type="button" id="addGfxBtn" class="btn btn-primary btn-lg btn-block">Add title to timeline</button>
+        <div class="notice notice-info" id="gfxBanner" style="display:none;" role="status">
+          <div class="notice-body"><div id="gfxMsg" class="notice-msg"></div></div>
+        </div>
+      </div>
+      </section>
+
+      <section class="tab-page" id="tab-voice">
+      <p class="hint page-sub">Sinhala or English text is voiced with Gemini and added to the timeline.</p>
+
+      <div class="panel">
+        <div class="field">
+          <label class="lbl" for="ttsInput">What should it say?</label>
+          <textarea id="ttsInput" class="input" placeholder="Type Sinhala or English text here…"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="field">
+            <label class="lbl" for="ttsVoice">Voice</label>
+            <div class="select-wrap"><select id="ttsVoice" class="input"><option value="Kore">Kore</option><option value="Puck">Puck</option><option value="Zephyr">Zephyr</option><option value="Charon">Charon</option><option value="Fenrir">Fenrir</option><option value="Aoede">Aoede</option><option value="Leda">Leda</option><option value="Orus">Orus</option><option value="Callirrhoe">Callirrhoe</option><option value="Autonoe">Autonoe</option><option value="Enceladus">Enceladus</option><option value="Umbriel">Umbriel</option><option value="Sulafat">Sulafat (warm)</option><option value="Achird">Achird (friendly)</option><option value="Algieba">Algieba (smooth)</option><option value="Vindemiatrix">Vindemiatrix (gentle)</option><option value="Gacrux">Gacrux (mature)</option><option value="Sadaltager">Sadaltager (knowledgeable)</option></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+          </div>
+          <div class="field">
+            <label class="lbl" for="ttsTrack">Put it on audio track</label>
+            <div class="select-wrap"><select id="ttsTrack" class="input"><option value="0">A1</option></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+          </div>
+        </div>
+
+        <details class="acc" style="margin:0;">
+          <summary>More options<span class="hint">AI model</span><svg class="i"><use href="#i-plus"/></svg></summary>
+          <div class="acc-body">
+            <div class="field">
+              <div class="flex items-center gap-2">
+                <span class="lbl">AI model</span>
+                <button type="button" class="btn btn-ghost btn-icon ml-auto" id="refreshTtsModelsBtn" aria-label="Refresh list" title="Refresh list"><svg class="i"><use href="#i-refresh-cw"/></svg></button>
+              </div>
+              <div class="seg" id="ttsModelModeTabs">
+                <button type="button" class="seg-btn is-on" data-mode="auto">Auto (recommended)</button>
+                <button type="button" class="seg-btn" data-mode="manual">Choose myself</button>
+              </div>
+              <div class="model-list" id="ttsModelList">
+                <p class="hint">Add your Gemini API key in Settings to see the available models.</p>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <button type="button" id="ttsGenerateBtn" class="btn btn-primary btn-lg btn-block">Generate and add to timeline</button>
+
+        <div class="progress-wrap" id="ttsProgressWrap" style="display:none;" role="status">
+          <div class="progress-line"><span class="spin"></span><span id="ttsProgressLabel">Starting…</span></div>
+        </div>
+        <div class="notice notice-positive" id="ttsSuccessBanner" style="display:none;" role="status">
+          <svg class="i notice-ico"><use href="#i-circle-check"/></svg>
+          <div class="notice-body"><b>Audio added</b><div id="ttsSuccessMsg" class="notice-msg"></div></div>
+        </div>
+        <div class="notice notice-negative" id="ttsErrorBanner" style="display:none;" role="alert">
+          <svg class="i notice-ico"><use href="#i-triangle-alert"/></svg>
+          <div class="notice-body"><b>Couldn't create the audio</b><div id="ttsErrorMsg" class="notice-msg"></div></div>
+        </div>
+
+        <button type="button" id="ttsSaveOnlyBtn" class="btn btn-outline btn-sm self-start">Only save the audio file</button>
+      </div>
+      </section>
+
+      <section class="tab-page" id="tab-settings">
+      <div class="group-title">Transcription</div>
+      <p class="hint settings-lead">Transcription needs a Gemini key, the offline model or an ElevenLabs key, plus an audio export preset.</p>
+
+      <div class="panel" id="panelApiKey">
+        <div class="panel-head">
+          <span class="panel-title">Gemini API key</span>
+          <span class="badge badge-warn ml-auto" id="keyBadge">Required</span>
+        </div>
+        <p class="hint">Get a key at aistudio.google.com &gt; Get API key. Stored locally.</p>
+        <div class="field-row">
+          <input id="apiKey" class="input" type="password" placeholder="Paste your Gemini API key" aria-label="Gemini API key" autocomplete="off" />
+          <button type="button" id="toggleKeyBtn" class="btn btn-outline btn-icon" title="Show / hide" aria-label="Show or hide key"><svg class="i"><use href="#i-eye"/></svg></button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="saveKeyBtn" class="btn btn-primary btn-sm">Save key</button>
+          <button type="button" id="testKeyBtn" class="btn btn-outline btn-sm">Test it</button>
+          <button type="button" id="diagBtn" class="btn btn-outline btn-sm">Diagnose</button>
+        </div>
+        <p class="hint" id="keyStatus" role="status"></p>
+        <div class="hint diag-out" id="diagOut" style="display:none;"></div>
+      </div>
+
+
+
+      <div class="panel" id="panelLocalAi">
+        <div class="panel-head">
+          <span class="panel-title">Free offline transcription</span>
+          <span class="badge badge-warn ml-auto" id="localBadge">Not installed</span>
+        </div>
+        <p class="hint">Sinhala speech-to-text that runs locally. No API key or internet needed. One-time download of <b id="localSizeLabel">about 280 MB</b>.</p>
+        <p class="hint" id="localStatus" role="status"></p>
+
+        <div class="field" id="localModelField">
+          <span class="lbl">Model</span>
+          <div class="model-list" id="localModelList"><p class="hint">Loading choices&hellip;</p></div>
+          <p class="hint" id="localModelNote"></p>
+        </div>
+
+        <div class="field" id="localPickField">
+          <span class="lbl">Download to</span>
+          <div class="model-list" id="localDriveList"><p class="hint">Looking for drives&hellip;</p></div>
+          <button type="button" id="localChooseBtn" class="btn btn-outline btn-sm self-start">Choose another folder&hellip;</button>
+          <p class="hint" id="localDirLine"></p>
+        </div>
+
+        <div class="progress-wrap" id="localProgWrap" style="display:none;" role="status">
+          <div class="bar-head"><span id="localProgLabel">Starting&hellip;</span><span id="localProgPct">0%</span></div>
+          <div class="bar"><i id="localProgFill"></i></div>
+        </div>
+
+        <div class="notice notice-negative" id="localError" style="display:none;" role="alert">
+          <svg class="i notice-ico"><use href="#i-triangle-alert"/></svg>
+          <div class="notice-body"><div id="localErrorMsg" class="notice-msg"></div></div>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="localDownloadBtn" class="btn btn-primary btn-sm">Download</button>
+          <button type="button" id="localCancelBtn" class="btn btn-outline btn-sm" style="display:none;">Cancel</button>
+          <button type="button" id="localRevealBtn" class="btn btn-outline btn-sm" style="display:none;">Show folder</button>
+          <button type="button" id="localRemoveBtn" class="btn btn-outline btn-sm" style="display:none;">Remove</button>
+        </div>
+        <p class="hint">Cancel pauses the download; it resumes later. Engine: whisper.cpp with the SinhaSpeech Whisper model.</p>
+      </div>
+
+      <div class="panel" id="panelElevenKey">
+        <div class="panel-head">
+          <span class="panel-title">ElevenLabs API key</span>
+          <span class="badge badge-info ml-auto" id="elKeyBadge">Optional</span>
+        </div>
+        <p class="hint">Used by the ElevenLabs engine (Scribe). Create a key at elevenlabs.io &gt; Developers &gt; API keys with Speech to Text enabled. Uses your ElevenLabs credits. Stored locally.</p>
+        <div class="field-row">
+          <input id="elKey" class="input" type="password" placeholder="Paste your ElevenLabs API key" aria-label="ElevenLabs API key" autocomplete="off" />
+          <button type="button" id="elToggleKeyBtn" class="btn btn-outline btn-icon" title="Show / hide" aria-label="Show or hide key"><svg class="i"><use href="#i-eye"/></svg></button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="elSaveKeyBtn" class="btn btn-primary btn-sm">Save key</button>
+          <button type="button" id="elTestKeyBtn" class="btn btn-outline btn-sm">Test it</button>
+          <button type="button" id="elRemoveKeyBtn" class="btn btn-ghost btn-sm" style="display:none;">Remove</button>
+        </div>
+        <p class="hint" id="elKeyStatus" role="status"></p>
+      </div>
+
+      <div class="panel" id="panelPreset">
+        <div class="panel-head">
+          <span class="panel-title">Audio export preset</span>
+          <span class="badge badge-warn ml-auto" id="presetBadge">Required</span>
+        </div>
+        <p class="hint">Audio is exported with an audio-only preset. Find searches your Premiere and Media Encoder presets.</p>
+        <p class="hint" id="presetState" role="status">Checking…</p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="findPresetBtn" class="btn btn-primary btn-sm">Find preset</button>
+        </div>
+        <div class="select-wrap" id="presetPickWrap" style="display:none;"><select id="presetPick" class="input" aria-label="Audio preset"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+        <button type="button" id="usePresetBtn" class="btn btn-primary btn-sm btn-block" style="display:none;">Use the selected preset</button>
+        <p class="hint">If none is found: in Premiere's Export panel set Format to Waveform Audio, turn off Video, save a preset and run Find again.</p>
+      </div>
+
+      <div class="group-title">Preferences</div>
+
+      <div class="panel">
+        <div class="field">
+          <label class="lbl" for="modelSelect">AI speed &amp; quality</label>
+          <div class="select-wrap"><select id="modelSelect" class="input"><option value="flash">Balanced (free keys)</option><option value="fast">Fastest (Lite models)</option><option value="pro">Pro (paid keys)</option></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+          <p class="hint">Busy or rate-limited models are skipped. The last working model is tried first.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Appearance</span></div>
+        <div class="field">
+          <span class="lbl">Accent colour</span>
+          <div class="swatches" id="swatches" role="group" aria-label="Accent colour">
+            <button type="button" class="swatch" data-color="mono" style="--sw:linear-gradient(135deg,#E4E4E4 50%,#2A2A2A 50%)" title="Mono (default)" aria-label="Mono"></button>
+            <button type="button" class="swatch" data-color="#C9A45C" style="--sw:#C9A45C" title="Amber" aria-label="Amber"></button>
+            <button type="button" class="swatch" data-color="#7FA886" style="--sw:#7FA886" title="Green" aria-label="Green"></button>
+            <button type="button" class="swatch" data-color="#6E9FA0" style="--sw:#6E9FA0" title="Teal" aria-label="Teal"></button>
+            <button type="button" class="swatch" data-color="#8F8AB8" style="--sw:#8F8AB8" title="Violet" aria-label="Violet"></button>
+            <button type="button" class="swatch" data-color="#B87A86" style="--sw:#B87A86" title="Rose" aria-label="Rose"></button>
+            <input type="color" id="primaryColorPicker" class="swatch-custom" value="#e4e4e4" title="Custom colour" aria-label="Custom colour" />
+          </div>
+          <p class="hint" id="primaryColorHint">Used for the main button, the current step and selections.</p>
+          <button type="button" id="resetPrimaryColorBtn" class="btn btn-outline btn-xs self-start">Reset to default</button>
+        </div>
+        <div class="field">
+          <label class="lbl" for="themeSelect">Background</label>
+          <div class="select-wrap"><select id="themeSelect" class="input"><option value="dark">Dark (default)</option><option value="darkest">Darkest</option><option value="auto">Match Premiere Pro</option><option value="light">Light</option></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+          <p class="hint">Match Premiere Pro uses Premiere's interface colour.</p>
+        </div>
+        <div class="row-between">
+          <div class="row-text">
+            <label class="row-title" for="compactUiToggle">Compact layout</label>
+            <p class="hint">Tighter spacing for narrow docks.</p>
+          </div>
+          <input type="checkbox" class="switch" id="compactUiToggle" />
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Updates</span></div>
+        <p class="hint" id="updateStatus" role="status">Checking…</p>
+
+        <div class="notice notice-info" id="updateAvailableBanner" style="display:none;">
+          <svg class="i notice-ico"><use href="#i-info"/></svg>
+          <div class="notice-body">
+            <b id="updateVersionLabel">Update available</b>
+            <div class="notice-msg" id="updateNotes"></div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="checkUpdateBtn" class="btn btn-outline btn-sm">Check now</button>
+          <button type="button" id="downloadUpdateBtn" class="btn btn-primary btn-sm" style="display:none;">Download</button>
+        </div>
+
+        <div class="notice notice-negative" id="updateErrorBanner" style="display:none;" role="alert">
+          <svg class="i notice-ico"><use href="#i-triangle-alert"/></svg>
+          <div class="notice-body"><b>Update check failed</b><div class="notice-msg" id="updateErrorMsg"></div></div>
+        </div>
+      </div>
+      </section>
+
+      <section class="tab-page" id="tab-about">
+        <div class="about">
+          <div class="mark mark-lg" aria-hidden="true">උ</div>
+          <div class="about-name">Upasirasi</div>
+          <div class="hint" id="aboutVersion">Version 0.0.1</div>
+        </div>
+        <div class="sec">
+          <span class="sec-label">Source</span>
+          <div class="kv"><span>l4km47</span><a class="link" id="repoLink" href="#">github.com/l4km47/upasirasi</a></div>
+          <p class="hint">Free and open source under the GNU GPL v3.</p>
+        </div>
+        <div class="sec">
+          <span class="sec-label">How it works</span>
+          <p class="hint">The panel exports the timeline's audio, the chosen engine transcribes it (and translates it if you pick another subtitle language), the timing is tidied up, and the result goes onto the timeline as a caption track or as styled captions. It can also convert text to FM Abhaya and create spoken audio.</p>
+        </div>
+      </section>
+
+    </main>
+
+    <div class="chrome-bottom">
+      <footer class="actionbar" id="actionBar">
+        <div class="ab" data-ab="source">
+          <button type="button" class="btn btn-primary ml-auto" data-tab="generate">Next: Transcribe</button>
+        </div>
+        <div class="ab" data-ab="generate" id="genBar">
+          <button type="button" class="btn" data-tab="source">Back</button>
+          <div id="genBarInput" class="ab-row ml-auto">
+            <button type="button" id="importSrtBtn" class="btn btn-outline" title="Use an existing .srt or .vtt file instead of transcribing">Import .srt</button>
+            <button type="button" id="generateBtn" class="btn btn-primary">Transcribe</button>
+          </div>
+        </div>
+        <div class="ab" data-ab="review">
+          <button type="button" class="btn" data-tab="generate">Back</button>
+          <button type="button" id="exportSrtBtn" class="btn btn-outline ml-auto" title="Save the subtitles as an .srt file on your Desktop">Save .srt</button>
+          <button type="button" class="btn btn-primary" data-tab="animate">Next: Style</button>
+        </div>
+        <div class="ab" data-ab="animate">
+          <button type="button" class="btn" data-tab="review">Back</button>
+          <button type="button" class="btn btn-primary ml-auto" data-tab="place">Next: Place</button>
+        </div>
+        <div class="ab" data-ab="place">
+          <button type="button" class="btn" data-tab="animate">Back</button>
+          <div id="applySection" class="ab-row ml-auto">
+            <button type="button" id="applyBtn" class="btn btn-primary">Add subtitle track</button>
+            <button type="button" id="addAnimBtn" class="btn btn-primary">Add to timeline<span class="btn-meta">on <span id="trackBtnLabel">V2</span></span></button>
+          </div>
+        </div>
+      </footer>
+      <div class="statusbar">
+        <span class="sb-dot" id="sbDot"></span>
+        <span class="sb-text" id="sbText">Ready</span>
+        <span class="sb-host" id="sbHost">Premiere Pro</span>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="js/lib/CSInterface.js"></script>
+  <script src="js/host.js"></script>
+  <script src="js/hosts/resolve.js"></script>
+  <script src="js/gemini.js"></script>
+  <script src="js/tts.js"></script>
+  <script src="js/srt-utils.js"></script>
+  <script src="js/uni2fm.js"></script>
+  <script src="js/updater.js"></script>
+  <script src="js/editor.js"></script>
+  <script src="js/localasr.js"></script>
+  <script src="js/elevenlabs.js"></script>
+  <script src="js/fontscan.js"></script>
+  <script src="js/captionstyles.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

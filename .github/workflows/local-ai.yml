@@ -1,0 +1,130 @@
+name: Offline model files
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Manifest version
+        required: true
+        default: "3"
+
+env:
+  WHISPER_TAG: v1.9.1
+  MODEL_REPO: SinhaSpeech/whisper-small-sinhala-run12-best
+  MODEL_REV: 96eac6280bc937432db4b58c5ec2641826732552
+  OPENAI_WHISPER_REV: 86098128c0b4f24f0e2aa2994de830614b474227
+  RELEASE_TAG: local-ai
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Take the official Windows build
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o w.zip "https://github.com/ggml-org/whisper.cpp/releases/download/$WHISPER_TAG/whisper-bin-x64.zip"
+          unzip -q w.zip -d w
+          mkdir -p out/win
+          for f in ggml.dll ggml-base.dll whisper.dll whisper-cli.exe whisper-vad-speech-segments.exe; do
+            cp "w/Release/$f" out/win/
+          done
+          cp w/Release/ggml-cpu-*.dll out/win/
+          ls -l out/win
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-ai-win
+          path: out
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - name: Build whisper.cpp for Apple silicon and Intel
+        run: |
+          git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp src
+          common="-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"
+          cmake -S src -B arm $common -DCMAKE_OSX_ARCHITECTURES=arm64
+          cmake -S src -B x86 $common -DCMAKE_OSX_ARCHITECTURES=x86_64 -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
+          for b in arm x86; do cmake --build $b --config Release -j 4 --target whisper-cli whisper-vad-speech-segments; done
+          mkdir -p out/mac
+          for t in whisper-cli whisper-vad-speech-segments; do
+            lipo -create "arm/bin/$t" "x86/bin/$t" -output "out/mac/$t"
+            codesign --force -s - "out/mac/$t"
+            lipo -info "out/mac/$t"
+            otool -L "out/mac/$t"
+            if otool -L "out/mac/$t" | grep -qE '@rpath|/Users/'; then echo "$t links to a local library" >&2; exit 1; fi
+          done
+          ./out/mac/whisper-cli --help > /dev/null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-ai-mac
+          path: out
+
+  model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get sources
+        run: |
+          git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp src
+          mkdir -p hf openai/whisper/assets
+          for f in config.json generation_config.json vocab.json added_tokens.json merges.txt normalizer.json preprocessor_config.json special_tokens_map.json tokenizer_config.json model.safetensors; do
+            curl -fsSL --retry 5 --retry-all-errors -C - -o "hf/$f" "https://huggingface.co/$MODEL_REPO/resolve/$MODEL_REV/$f"
+          done
+          curl -fsSL --retry 5 --retry-all-errors -o openai/whisper/assets/mel_filters.npz "https://raw.githubusercontent.com/openai/whisper/$OPENAI_WHISPER_REV/whisper/assets/mel_filters.npz"
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q transformers numpy safetensors
+
+      - name: Convert the model
+        run: |
+          mkdir -p conv out/models out/common
+          python src/models/convert-h5-to-ggml.py hf openai conv
+          cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF
+          cmake --build build -j 4 --target whisper-quantize
+          mv conv/ggml-model.bin out/models/ggml-si-small-f16.bin
+          ./build/bin/whisper-quantize out/models/ggml-si-small-f16.bin out/models/ggml-si-small-q8_0.bin q8_0
+          curl -fsSL --retry 5 --retry-all-errors -o out/common/ggml-silero-v5.1.2.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+          cp repo/local-ai/THIRD-PARTY-LICENSES.txt out/common/
+          ls -l out/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-ai-model
+          path: out
+
+  publish:
+    needs: [windows, mac, model]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: local-ai-*
+          path: files
+          merge-multiple: true
+
+      - name: Write manifest
+        run: python local-ai/make-manifest.py files "$GITHUB_REPOSITORY" "$RELEASE_TAG" "${{ inputs.version }}"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+              --title "Offline model files" \
+              --notes "Files the panel downloads for offline transcription. Rebuilt from public sources by .github/workflows/local-ai.yml."
+          fi
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            files/common/* files/win/* files/mac/* files/models/*
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber files/manifest.json

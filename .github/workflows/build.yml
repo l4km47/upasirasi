@@ -1,0 +1,144 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check versions
+        shell: powershell
+        run: |
+          $tag = ''
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $tag = $env:GITHUB_REF_NAME }
+          & ./installer/check-version.ps1 -Tag $tag
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Check JavaScript
+        shell: powershell
+        run: |
+          $failed = $false
+          $files = @(Get-ChildItem js -Recurse -Filter *.js) + @(Get-Item main.js, preload.js)
+          foreach ($f in $files) {
+            node --check $f.FullName
+            if ($LASTEXITCODE) { $failed = $true; Write-Host "Syntax error in $($f.Name)" }
+          }
+          $jsx = Join-Path $env:RUNNER_TEMP 'premiere.js'
+          Copy-Item jsx/premiere.jsx $jsx
+          node --check $jsx
+          if ($LASTEXITCODE) { $failed = $true; Write-Host 'Syntax error in premiere.jsx' }
+          if ($failed) { exit 1 }
+
+      - name: Check manifests and scripts
+        shell: powershell
+        run: |
+          foreach ($ps in @('install.ps1') + @(Get-ChildItem installer -Filter *.ps1 | ForEach-Object { $_.FullName })) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $ps), [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors | ForEach-Object { Write-Host "${ps}: $_" }; exit 1 }
+          }
+          [xml](Get-Content -Raw CSXS/manifest.xml) | Out-Null
+          [xml](Get-Content -Raw manifest.xml) | Out-Null
+          Get-Content -Raw package.json | ConvertFrom-Json | Out-Null
+          Get-Content -Raw local-ai/manifest.json | ConvertFrom-Json | Out-Null
+          $csxs = [xml](Get-Content -Raw CSXS/manifest.xml)
+          foreach ($icon in $csxs.SelectNodes('//Icon')) {
+            if (-not (Test-Path $icon.InnerText)) { Write-Host "Missing icon $($icon.InnerText)"; exit 1 }
+          }
+
+      - name: Build installer
+        shell: powershell
+        run: ./installer/build.ps1
+
+      - name: Test install and uninstall
+        shell: powershell
+        run: |
+          $exe = (Get-ChildItem dist/Upasirasi-Setup-*.exe | Select-Object -First 1).FullName
+          $log = Join-Path $env:TEMP 'Upasirasi-setup.log'
+          $cep = Join-Path $env:APPDATA 'Adobe\CEP\extensions\io.github.l4km47.upasirasi'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\Upasirasi'
+          $p = Start-Process $exe -ArgumentList '/S' -Wait -PassThru
+          Get-Content $log
+          if ($p.ExitCode -ne 0 -or -not (Test-Path "$cep\index.html") -or -not (Test-Path "$app\Upasirasi-Setup.exe")) { Write-Host 'Install failed'; exit 1 }
+          $p = Start-Process "$app\Upasirasi-Setup.exe" -ArgumentList '/uninstall', '/S' -Wait -PassThru
+          Start-Sleep -Seconds 6
+          if ($p.ExitCode -ne 0 -or (Test-Path $cep) -or (Test-Path $app)) { Write-Host 'Uninstall failed'; exit 1 }
+          Write-Host 'Install and uninstall passed'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Upasirasi-windows
+          path: dist/Upasirasi-Setup-*.exe
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check shell scripts
+        run: |
+          bash -n installer/mac/install.sh
+          bash -n installer/build-mac.sh
+          bash -n install.sh
+          python3 -m py_compile local-ai/make-manifest.py
+
+      - name: Build Mac installer
+        run: bash installer/build-mac.sh
+
+      - name: Test install and uninstall
+        run: |
+          installer="$(ls dist/Upasirasi-Installer-*.command | head -n 1)"
+          dest="$HOME/Library/Application Support/Adobe/CEP/extensions/io.github.l4km47.upasirasi"
+          bash "$installer" --yes < /dev/null
+          test -f "$dest/index.html"
+          test -f "$dest/CSXS/manifest.xml"
+          test "$(defaults read com.adobe.CSXS.12 PlayerDebugMode)" = "1"
+          bash "$installer" --uninstall --yes < /dev/null
+          test ! -e "$dest"
+          unzip -l dist/Upasirasi-mac-*.zip
+          echo "Install and uninstall passed"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Upasirasi-mac
+          path: dist/Upasirasi-mac-*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [build, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Upasirasi-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Upasirasi ${GITHUB_REF_NAME#v}" \
+            --generate-notes

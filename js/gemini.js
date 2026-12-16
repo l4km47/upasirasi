@@ -1,0 +1,792 @@
+var fs = cep_node.require("fs");
+var https = cep_node.require("https");
+var GEMINI_HOST = "generativelanguage.googleapis.com";
+
+var INSTRUCTIONS =
+  "You are transcribing spoken Sinhala audio for video subtitles that must be " +
+  "PRECISELY time-synced to the audio, this is the most important requirement.\n\n" +
+  "Rules:\n" +
+  "1. Write the transcript ONLY in Sinhala script (Unicode). Never romanize, never translate to English.\n" +
+  "2. Split into SHORT segments, prefer one clause or breath-group per segment " +
+  "(roughly 3-8 words) rather than a full sentence. Shorter segments give more " +
+  "accurate, finer-grained timing than long ones. Each should be roughly 1-2 lines. " +
+  "{LINE_BREAK_RULE} Break at natural pauses, never mid-word, never inside a Sinhala conjunct/ligature cluster.\n" +
+  "3. For every segment, listen carefully for the EXACT moment that segment's speech " +
+  "starts and ends, start_time and end_time must match the real audio precisely, not " +
+  "an estimate based on segment length or word count. If a segment is preceded or " +
+  "followed by a pause, do not include that pause in start_time/end_time.\n" +
+  "4. Do not extrapolate or assume constant speaking pace between segments, check each " +
+  "segment's timing independently against what you actually hear.\n" +
+  "5. Skip long silences; don't invent text.\n" +
+  "6. Return ONLY valid JSON, no markdown fences, no commentary:\n" +
+  '{ "segments": [ { "start_time": 0.0, "end_time": 2.4, "sinhala_text": "..." } ] }';
+
+var SMART_INSTRUCTIONS =
+  "You are transcribing spoken Sinhala (and possibly mixed English) audio for " +
+  "video subtitles, producing a CLEAN, READABLE transcript the way an experienced " +
+  "human captioner would, not a raw word-for-word dump.\n\n" +
+  "Rules:\n" +
+  "1. Write Sinhala speech in Sinhala Unicode script. If the speaker says an " +
+  "English word or phrase mid-sentence (a name, brand, borrowed term), keep THAT " +
+  "part in Latin/English letters exactly as spoken, do not transliterate it into " +
+  "Sinhala script, and do not translate anything.\n" +
+  "2. Remove filler and hesitation sounds (e.g. um, ah, mm, false starts, repeated " +
+  "stutter words) so the captions read cleanly, but never remove or alter actual " +
+  "content or change the speaker's meaning.\n" +
+  "3. Add natural punctuation (commas, full stops, question marks) based on sentence " +
+  "structure and intonation, even though the speaker didn't literally say punctuation.\n" +
+  "4. Split into SHORT segments, prefer one clause or breath-group per segment " +
+  "(roughly 3-8 words) rather than a full sentence. Shorter segments give more " +
+  "accurate, finer-grained timing than long ones. Each should be roughly 1-2 lines. " +
+  "{LINE_BREAK_RULE} Break at natural clause/sentence boundaries, never mid-word, " +
+  "never inside a Sinhala conjunct/ligature cluster.\n" +
+  "5. For every segment, listen carefully for the EXACT moment that segment's speech " +
+  "starts and ends, timings must match the real audio precisely (even after filler " +
+  "words are removed from the displayed text), not an estimate based on segment " +
+  "length. If a segment is preceded or followed by a pause, do not include that pause.\n" +
+  "6. Do not extrapolate or assume constant speaking pace between segments, check each " +
+  "segment's timing independently against what you actually hear.\n" +
+  "7. Skip long silences; don't invent text that wasn't said.\n" +
+  "8. Return ONLY valid JSON, no markdown fences, no commentary:\n" +
+  '{ "segments": [ { "start_time": 0.0, "end_time": 2.4, "sinhala_text": "..." } ] }';
+
+var OTHER_INSTRUCTIONS =
+  "You are transcribing spoken audio for video subtitles that must be " +
+  "PRECISELY time-synced to the audio, this is the most important requirement.\n\n" +
+  "Rules:\n" +
+  "1. {LANGUAGE_RULE} Never translate it into another language and never romanize it.\n" +
+  "2. Split into SHORT segments, prefer one clause or breath-group per segment " +
+  "(roughly 3-8 words) rather than a full sentence. Each should be roughly 1-2 lines. " +
+  "{LINE_BREAK_RULE} Break at natural pauses, never mid-word.\n" +
+  "3. For every segment, listen carefully for the EXACT moment that segment's speech " +
+  "starts and ends, start_time and end_time must match the real audio precisely, not " +
+  "an estimate based on segment length or word count. If a segment is preceded or " +
+  "followed by a pause, do not include that pause in start_time/end_time.\n" +
+  "4. Do not extrapolate or assume constant speaking pace between segments, check each " +
+  "segment's timing independently against what you actually hear.\n" +
+  "5. Skip long silences; don't invent text.\n" +
+  "6. Return ONLY valid JSON, no markdown fences, no commentary. \"language\" is the English name of the language that is spoken:\n" +
+  '{ "language": "English", "segments": [ { "start_time": 0.0, "end_time": 2.4, "text": "..." } ] }';
+
+var OTHER_SMART_INSTRUCTIONS =
+  "You are transcribing spoken audio for video subtitles, producing a CLEAN, READABLE " +
+  "transcript the way an experienced human captioner would, not a raw word-for-word dump.\n\n" +
+  "Rules:\n" +
+  "1. {LANGUAGE_RULE} If the speaker says a word or phrase from another language " +
+  "mid-sentence (a name, brand, borrowed term), keep THAT part as spoken in its own " +
+  "usual spelling, do not translate anything.\n" +
+  "2. Remove filler and hesitation sounds (e.g. um, ah, mm, false starts, repeated " +
+  "stutter words) so the captions read cleanly, but never remove or alter actual " +
+  "content or change the speaker's meaning.\n" +
+  "3. Add natural punctuation (commas, full stops, question marks) based on sentence " +
+  "structure and intonation, even though the speaker didn't literally say punctuation.\n" +
+  "4. Split into SHORT segments, prefer one clause or breath-group per segment " +
+  "(roughly 3-8 words) rather than a full sentence. Each should be roughly 1-2 lines. " +
+  "{LINE_BREAK_RULE} Break at natural clause/sentence boundaries, never mid-word.\n" +
+  "5. For every segment, listen carefully for the EXACT moment that segment's speech " +
+  "starts and ends, timings must match the real audio precisely (even after filler " +
+  "words are removed from the displayed text), not an estimate based on segment " +
+  "length. If a segment is preceded or followed by a pause, do not include that pause.\n" +
+  "6. Do not extrapolate or assume constant speaking pace between segments, check each " +
+  "segment's timing independently against what you actually hear.\n" +
+  "7. Skip long silences; don't invent text that wasn't said.\n" +
+  "8. Return ONLY valid JSON, no markdown fences, no commentary. \"language\" is the English name of the language that is spoken:\n" +
+  '{ "language": "English", "segments": [ { "start_time": 0.0, "end_time": 2.4, "text": "..." } ] }';
+
+var DEFAULT_TIMEOUT_MS = 90000;
+var STREAM_SILENCE_MS = 20000;
+
+function apiRequest(o, cb) {
+  var done = false;
+  function finish(err, status, body, headers) {
+    if (done) return;
+    done = true;
+    cb(err, status, body, headers || {});
+  }
+  var headers = {};
+  for (var h in (o.headers || {})) { if (o.headers.hasOwnProperty(h)) headers[h] = o.headers[h]; }
+  if (o.body != null) headers["Content-Length"] = Buffer.byteLength(o.body);
+  var req = https.request({ hostname: GEMINI_HOST, port: 443, path: o.path, method: o.method || "GET", headers: headers }, function (res) {
+    var chunks = [];
+    res.on("data", function (c) { chunks.push(c); });
+    res.on("end", function () { finish(null, res.statusCode, Buffer.concat(chunks).toString("utf8"), res.headers); });
+    res.on("aborted", function () { finish(new Error("Connection closed early"), 0, ""); });
+  });
+  req.on("error", function (e) { finish(e, 0, ""); });
+  req.setTimeout(o.timeoutMs || DEFAULT_TIMEOUT_MS, function () {
+    var e = new Error("Request timed out");
+    e.timedOut = true;
+    finish(e, 0, "");
+    req.destroy();
+  });
+  if (o.body != null) req.write(o.body);
+  req.end();
+}
+
+function httpGet(path, onOk, onErr) {
+  apiRequest({ method: "GET", path: path, timeoutMs: 30000 }, function (err, status, body) {
+    if (err) { onErr(new Error("Network error: " + err.message)); return; }
+    if (status >= 200 && status < 300) onOk(body);
+    else onErr(new Error("HTTP " + status + ": " + body), status, body);
+  });
+}
+
+function parseApiError(rawBody) {
+  var info = { status: "", message: "", quotaIds: [], retryMs: 0 };
+  try {
+    var e = JSON.parse(rawBody).error || {};
+    info.status = e.status || "";
+    info.message = e.message || "";
+    (e.details || []).forEach(function (d) {
+      (d.violations || []).forEach(function (v) { if (v.quotaId) info.quotaIds.push(v.quotaId); });
+      if (d.retryDelay) info.retryMs = Math.round(parseFloat(d.retryDelay) * 1000) || 0;
+    });
+  } catch (x) { info.message = String(rawBody || "").slice(0, 300); }
+  return info;
+}
+
+var _modelCache = null;
+var _lastApiError = null;
+
+function diagnoseModels(apiKey, preference, onResult, onErr) {
+  _modelCache = null;
+  listModels(apiKey, function (models) {
+    var cands = rankCandidates(models, preference || "flash");
+    onResult({ all: models, candidates: cands });
+  }, function (err, status, raw) {
+    onErr(new Error("ListModels failed (HTTP " + (status || "?") + "): " + (raw || err.message)));
+  });
+}
+
+function listModels(apiKey, onOk, onErr) {
+  if (_modelCache) { onOk(_modelCache); return; }
+  httpGet("/v1beta/models?key=" + apiKey + "&pageSize=200", function (body) {
+    try {
+      var data = JSON.parse(body);
+      var models = (data.models || [])
+        .filter(function (m) {
+          return m.supportedGenerationMethods &&
+                 m.supportedGenerationMethods.indexOf("generateContent") !== -1;
+        })
+        .map(function (m) { return String(m.name).replace(/^models\//, ""); });
+      _modelCache = models;
+      onOk(models);
+    } catch (e) { onErr(new Error("Couldn't parse model list: " + e.message)); }
+  }, onErr);
+}
+
+function isExcludedModelType(id) {
+  if (!/^gemini-/i.test(id)) return true;
+  return /image|imagen|tts|audio-native|native-audio|embedding|aqa|vision-|veo|learnlm|omni|antigravity|computer-use|robotics|transcribe|nano-banana|customtools|live/i.test(id);
+}
+
+var MODEL_PICKS = {
+  flash: [
+    "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.1-flash-lite",
+    "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
+    "gemini-3-flash-preview", "gemini-3.5-flash-lite",
+    "gemini-flash-latest", "gemini-flash-lite-latest"
+  ],
+  fast: [
+    "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest",
+    "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.7-flash",
+    "gemini-3.6-flash", "gemini-3.5-flash"
+  ],
+  pro: [
+    "gemini-pro-latest", "gemini-3.1-pro-preview", "gemini-4-carbon",
+    "gemini-4-argon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash"
+  ]
+};
+
+function normalizePreference(preference) {
+  if (/fast/i.test(preference || "")) return "fast";
+  if (/pro/i.test(preference || "")) return "pro";
+  return "flash";
+}
+
+function scoreModel(id, preference) {
+  var pref = normalizePreference(preference);
+  var s = 0;
+  var v = id.match(/^gemini-(\d+)(?:\.(\d+))?/);
+  if (v) s += parseInt(v[1], 10) * 10 + (v[2] ? parseInt(v[2], 10) : 0);
+  if (/flash/i.test(id)) s += 20;
+  if (/lite/i.test(id)) s += (pref === "fast" ? 15 : -5);
+  if (/pro/i.test(id)) s += (pref === "pro" ? 40 : -40);
+  if (/preview|exp/i.test(id)) s -= 8;
+  if (/-latest$/i.test(id)) s -= 10;
+  if (/^gemini-[12]\./i.test(id)) s -= 30;
+  return s;
+}
+
+function rankCandidates(models, preference) {
+  var pref = normalizePreference(preference);
+  var picks = MODEL_PICKS[pref];
+  var usable = models.filter(function (id) { return !isExcludedModelType(id); });
+  var listed = picks.filter(function (id) { return usable.indexOf(id) !== -1; });
+  var bestListedScore = -Infinity;
+  listed.forEach(function (id) { bestListedScore = Math.max(bestListedScore, scoreModel(id, pref)); });
+  var others = usable
+    .filter(function (id) { return picks.indexOf(id) === -1; })
+    .map(function (id) { return { id: id, s: scoreModel(id, pref) }; })
+    .sort(function (a, b) { return b.s - a.s; });
+  var newer = others.filter(function (x) { return x.s > bestListedScore; }).map(function (x) { return x.id; });
+  var rest = others.filter(function (x) { return x.s <= bestListedScore; }).map(function (x) { return x.id; });
+  return listed.slice(0, 1).concat(newer, listed.slice(1), rest);
+}
+
+function applyExactModelOverride(cands, exactModel) {
+  if (!exactModel) return cands;
+  var rest = cands.filter(function (id) { return id !== exactModel; });
+  return [exactModel].concat(rest);
+}
+
+function friendlyModelName(id) {
+  var m = id.match(/^gemini-(\d+(?:\.\d+)?)-(flash|pro)(-lite)?(-preview)?/i);
+  if (m) {
+    var kind = m[2].charAt(0).toUpperCase() + m[2].slice(1);
+    var lite = m[3] ? "-Lite" : "";
+    var preview = m[4] ? " (Preview)" : "";
+    return m[1] + " " + kind + lite + preview;
+  }
+  var named = id.match(/^gemini-(\d+(?:\.\d+)?)-([a-z]+)$/i);
+  if (named) return named[1] + " " + named[2].charAt(0).toUpperCase() + named[2].slice(1);
+  if (/-latest$/i.test(id)) {
+    var kindMatch = id.match(/(flash|pro)/i);
+    var kind2 = kindMatch ? (kindMatch[1].charAt(0).toUpperCase() + kindMatch[1].slice(1)) : "Model";
+    return kind2 + (/lite/i.test(id) ? "-Lite" : "") + " (Latest)";
+  }
+  return id;
+}
+
+function buildFriendlyModelList(models, preference) {
+  var ranked = rankCandidates(models, preference);
+  var sawCheap = false;
+  return ranked.map(function (id, i) {
+    var tag = "";
+    var problem = modelProblem(id);
+    if (problem === "quota") tag = "no free quota";
+    else if (problem === "busy" || problem === "timeout") tag = "busy now";
+    else if (problem === "gone") tag = "unavailable";
+    else if (i === 0) { tag = "recommended"; if (/lite/i.test(id)) sawCheap = true; }
+    else if (/pro/i.test(id) || /^gemini-4-(argon|carbon|neon)$/i.test(id)) tag = "paid keys";
+    else if (/lite/i.test(id) && !sawCheap) { tag = "fastest"; sawCheap = true; }
+    return { id: id, label: friendlyModelName(id), tag: tag };
+  });
+}
+
+var _modelHealth = {};
+var _lastGoodModel = null;
+var _noThinkingConfig = {};
+
+var BUSY_COOLDOWN_MS = 90 * 1000;
+var TIMEOUT_COOLDOWN_MS = 3 * 60 * 1000;
+var MAX_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+var ALL_BUSY_RETRY_DELAY_MS = 4000;
+
+function markModel(id, reason, ms) {
+  _modelHealth[id] = { until: Date.now() + ms, reason: reason };
+}
+
+function modelProblem(id) {
+  var h = _modelHealth[id];
+  if (!h) return null;
+  if (Date.now() > h.until) { delete _modelHealth[id]; return null; }
+  return h.reason;
+}
+
+function orderByHealth(cands) {
+  var healthy = [], shaky = [], dead = [];
+  cands.forEach(function (id) {
+    var p = modelProblem(id);
+    if (!p) healthy.push(id);
+    else if (p === "busy" || p === "timeout") shaky.push(id);
+    else dead.push(id);
+  });
+  if (_lastGoodModel && healthy.indexOf(_lastGoodModel) > 0) {
+    healthy.splice(healthy.indexOf(_lastGoodModel), 1);
+    healthy.unshift(_lastGoodModel);
+  }
+  return healthy.concat(shaky, dead);
+}
+
+function thinkingConfigFor(model) {
+  if (_noThinkingConfig[model]) return null;
+  var v = model.match(/^gemini-(\d+)/);
+  if ((v && parseInt(v[1], 10) >= 3) || /-latest$/i.test(model)) return { thinkingLevel: "low" };
+  return null;
+}
+
+function buildRequestBody(contentsJson, generationConfig, model, allowThinking) {
+  var gc = {};
+  for (var k in (generationConfig || {})) { if (generationConfig.hasOwnProperty(k)) gc[k] = generationConfig[k]; }
+  var thinking = allowThinking ? thinkingConfigFor(model) : null;
+  if (thinking) gc.thinkingConfig = thinking;
+  return { body: '{"contents":' + contentsJson + ',"generationConfig":' + JSON.stringify(gc) + "}", sentThinking: !!thinking };
+}
+
+function tinySilenceWavBase64() {
+  var sampleRate = 8000, numSamples = 800;
+  var dataLen = numSamples * 2;
+  var buf = Buffer.alloc(44 + dataLen);
+  buf.write("RIFF", 0); buf.writeUInt32LE(36 + dataLen, 4); buf.write("WAVE", 8);
+  buf.write("fmt ", 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22); buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write("data", 36); buf.writeUInt32LE(dataLen, 40);
+  return buf.toString("base64");
+}
+
+function testGeminiKey(apiKey, preference, onOk, onErr) {
+  _modelCache = null;
+  listModels(apiKey, function (models) {
+    var cands = rankCandidates(models, preference || "flash");
+    if (!cands.length) { onErr(new Error("Key works, but no usable models are available on this account.")); return; }
+    var request = {
+      contents: [{ role: "user", parts: [
+        { text: "Reply with the single word: ok" },
+        { inline_data: { mime_type: "audio/wav", data: tinySilenceWavBase64() } }
+      ]}],
+      timeoutMs: 30000
+    };
+    tryModelsInOrder(cands, apiKey, request,
+      function (ok, usedModel) { onOk(usedModel, cands); },
+      function (finalErr) { onErr(finalErr); });
+  }, function (err, status) {
+    if (status === 400 || status === 403) onErr(new Error("Key rejected (" + status + "). Check it's valid and the Generative Language API is enabled at aistudio.google.com."));
+    else onErr(err);
+  });
+}
+
+function tryModelsInOrder(cands, apiKey, request, onOk, onErr, onProgress) {
+  onProgress = onProgress || function () {};
+  var contentsJson = JSON.stringify(request.contents);
+  var queue = orderByHealth(cands);
+  if (request.pinned && queue.indexOf(request.pinned) > 0) {
+    queue.splice(queue.indexOf(request.pinned), 1);
+    queue.unshift(request.pinned);
+  }
+  var busyAgain = [];
+  var secondPass = false;
+  var waitedFor = {};
+  var tried = [];
+
+  function next() {
+    if (!queue.length) {
+      if (!secondPass && busyAgain.length) {
+        secondPass = true;
+        queue = busyAgain;
+        busyAgain = [];
+        onProgress("All free models are busy right now. Trying again in a few seconds…");
+        setTimeout(next, ALL_BUSY_RETRY_DELAY_MS);
+        return;
+      }
+      onErr(new Error("None of your available models accepted the request right now.\nTried: " + tried.slice(0, 8).join(", ") +
+        (tried.length > 8 ? ", …" : "") +
+        "\n\nLast API response:\n" + (_lastApiError || "(none)") +
+        "\n\nFree keys: Google's servers are often busy for a few minutes. Wait a moment and try again."));
+      return;
+    }
+    attempt(queue.shift(), true);
+  }
+
+  function attempt(model, allowThinking) {
+    if (tried.indexOf(model) === -1) tried.push(model);
+    onProgress("Working with " + friendlyModelName(model) + "…");
+    var req = buildRequestBody(contentsJson, request.generationConfig, model, allowThinking);
+    apiRequest({
+      method: "POST",
+      path: "/v1beta/models/" + model + ":streamGenerateContent?alt=sse&key=" + apiKey,
+      headers: { "Content-Type": "application/json" },
+      body: req.body,
+      timeoutMs: request.timeoutMs || STREAM_SILENCE_MS
+    }, function (err, status, rawBody) {
+      if (!err && status >= 200 && status < 300) {
+        var streamed = readSseStream(rawBody);
+        if (streamed.error) {
+          status = streamed.error.code || 503;
+          rawBody = JSON.stringify({ error: streamed.error });
+        } else if (!streamed.text) {
+          _lastApiError = "Empty answer from " + model + (streamed.finishReason ? " (" + streamed.finishReason + ")" : "");
+          next();
+          return;
+        } else {
+          _lastGoodModel = model;
+          delete _modelHealth[model];
+          onOk(streamed.text, model);
+          return;
+        }
+      }
+
+      if (err) {
+        if (err.timedOut) {
+          _lastApiError = "No answer from " + model + " for " + Math.round((request.timeoutMs || STREAM_SILENCE_MS) / 1000) + " s";
+          markModel(model, "timeout", TIMEOUT_COOLDOWN_MS);
+          onProgress(friendlyModelName(model) + " is too slow right now. Switching model…");
+          next();
+          return;
+        }
+        onErr(new Error("Network error: " + err.message + "\nCheck your internet connection and try again."));
+        return;
+      }
+
+      _lastApiError = "HTTP " + status + " on " + model + ": " + String(rawBody || "").slice(0, 600);
+      var info = parseApiError(rawBody);
+
+      if (status === 400 && req.sentThinking) {
+        _noThinkingConfig[model] = true;
+        attempt(model, false);
+        return;
+      }
+
+      if (status === 404 || status === 400 || /not found|not supported|NOT_FOUND|only supports|no longer available/i.test(info.message)) {
+        if (status === 404) markModel(model, "gone", MAX_COOLDOWN_MS);
+        next();
+        return;
+      }
+
+      if (status === 429) {
+        var daily = info.quotaIds.some(function (q) { return /PerDay/i.test(q); });
+        if (!daily && info.retryMs > 0 && info.retryMs <= 8000 && !waitedFor[model]) {
+          waitedFor[model] = true;
+          onProgress(friendlyModelName(model) + " rate limit. Waiting " + Math.ceil(info.retryMs / 1000) + " s…");
+          setTimeout(function () { attempt(model, allowThinking); }, info.retryMs);
+          return;
+        }
+        markModel(model, "quota", Math.min(Math.max(info.retryMs, 60000), MAX_COOLDOWN_MS));
+        onProgress(friendlyModelName(model) + " has no free quota left. Trying the next model…");
+        next();
+        return;
+      }
+
+      if (status >= 500) {
+        markModel(model, "busy", BUSY_COOLDOWN_MS);
+        busyAgain.push(model);
+        onProgress(friendlyModelName(model) + " is busy. Trying the next model…");
+        next();
+        return;
+      }
+
+      onErr(new Error("API error " + status + " on " + model + ":\n" + (info.message || String(rawBody || "")).slice(0, 400)));
+    });
+  }
+
+  next();
+}
+
+var UPLOAD_SAMPLE_RATE = 16000;
+
+var INLINE_AUDIO_MAX_BYTES = 10 * 1024 * 1024;
+
+function compactWavForUpload(buf) {
+  try {
+    if (buf.length < 44 || buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WAVE") return { data: buf, seconds: null };
+    var off = 12, fmt = null, dataOff = -1, dataLen = 0;
+    while (off + 8 <= buf.length) {
+      var id = buf.toString("ascii", off, off + 4), size = buf.readUInt32LE(off + 4);
+      if (id === "fmt " && off + 24 <= buf.length) {
+        fmt = { format: buf.readUInt16LE(off + 8), channels: buf.readUInt16LE(off + 10), rate: buf.readUInt32LE(off + 12), bits: buf.readUInt16LE(off + 22) };
+        if (fmt.format === 0xFFFE && size >= 26 && off + 34 <= buf.length) fmt.format = buf.readUInt16LE(off + 32);
+      } else if (id === "data") {
+        dataOff = off + 8;
+        dataLen = Math.min(size, buf.length - dataOff);
+        break;
+      }
+      off += 8 + size + (size % 2);
+    }
+    if (!fmt || dataOff < 0 || !fmt.channels || !fmt.rate) return { data: buf, seconds: null };
+
+    var bytesPer = fmt.bits / 8, frameBytes = bytesPer * fmt.channels;
+    var frames = Math.floor(dataLen / frameBytes);
+    var seconds = frames / fmt.rate;
+
+    var read;
+    if (fmt.format === 1 && fmt.bits === 16) read = function (p) { return buf.readInt16LE(p) / 32768; };
+    else if (fmt.format === 1 && fmt.bits === 24) read = function (p) { return buf.readIntLE(p, 3) / 8388608; };
+    else if (fmt.format === 1 && fmt.bits === 32) read = function (p) { return buf.readInt32LE(p) / 2147483648; };
+    else if (fmt.format === 3 && fmt.bits === 32) read = function (p) { return buf.readFloatLE(p); };
+    else return { data: buf, seconds: seconds };
+
+    if (fmt.format === 1 && fmt.bits === 16 && fmt.channels === 1 && fmt.rate <= UPLOAD_SAMPLE_RATE) return { data: buf, seconds: seconds };
+
+    var outRate = Math.min(UPLOAD_SAMPLE_RATE, fmt.rate);
+    var ratio = fmt.rate / outRate;
+    var outFrames = Math.floor(frames / ratio);
+    var out = Buffer.alloc(44 + outFrames * 2);
+    var pcm16 = fmt.format === 1 && fmt.bits === 16;
+    for (var i = 0; i < outFrames; i++) {
+      var a = Math.floor(i * ratio), b = Math.min(frames, Math.floor((i + 1) * ratio));
+      if (b <= a) b = a + 1;
+      var sum = 0, n = 0;
+      for (var f = a; f < b; f++) {
+        var p = dataOff + f * frameBytes;
+        if (pcm16) {
+          for (var c = 0; c < fmt.channels; c++, p += 2) { sum += ((buf[p] | (buf[p + 1] << 8)) << 16) >> 16; n++; }
+        } else {
+          for (var c2 = 0; c2 < fmt.channels; c2++) { sum += read(p + c2 * bytesPer); n++; }
+        }
+      }
+      var s = n ? sum / n : 0;
+      if (pcm16) s /= 32768;
+      if (s > 1) s = 1; else if (s < -1) s = -1;
+      out.writeInt16LE(Math.round(s * 32767), 44 + i * 2);
+    }
+    var dataBytes = outFrames * 2;
+    out.write("RIFF", 0); out.writeUInt32LE(36 + dataBytes, 4); out.write("WAVE", 8);
+    out.write("fmt ", 12); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20);
+    out.writeUInt16LE(1, 22); out.writeUInt32LE(outRate, 24);
+    out.writeUInt32LE(outRate * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34);
+    out.write("data", 36); out.writeUInt32LE(dataBytes, 40);
+    return { data: out, seconds: seconds };
+  } catch (e) {
+    return { data: buf, seconds: null };
+  }
+}
+
+function uploadAudioFile(apiKey, data, mimeType, onOk, onErr) {
+  apiRequest({
+    method: "POST",
+    path: "/upload/v1beta/files?key=" + apiKey,
+    headers: {
+      "X-Goog-Upload-Protocol": "resumable",
+      "X-Goog-Upload-Command": "start",
+      "X-Goog-Upload-Header-Content-Length": String(data.length),
+      "X-Goog-Upload-Header-Content-Type": mimeType,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ file: { display_name: "subtitle-audio" } }),
+    timeoutMs: 30000
+  }, function (err, status, body, headers) {
+    if (err) { onErr(new Error("Audio upload failed: " + err.message)); return; }
+    var uploadUrl = headers["x-goog-upload-url"];
+    if (status < 200 || status >= 300 || !uploadUrl) { onErr(new Error("Audio upload failed (HTTP " + status + "): " + String(body).slice(0, 300))); return; }
+    var u = uploadUrl.match(/^https:\/\/[^\/]+(\/.*)$/);
+    apiRequest({
+      method: "POST",
+      path: u ? u[1] : uploadUrl,
+      headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize" },
+      body: data,
+      timeoutMs: 120000
+    }, function (err2, status2, body2) {
+      if (err2) { onErr(new Error("Audio upload failed: " + err2.message)); return; }
+      var file;
+      try { file = JSON.parse(body2).file; } catch (e) { file = null; }
+      if (status2 < 200 || status2 >= 300 || !file || !file.uri) { onErr(new Error("Audio upload failed (HTTP " + status2 + "): " + String(body2).slice(0, 300))); return; }
+      waitUntilActive(file, 0);
+    });
+  });
+
+  function waitUntilActive(file, polls) {
+    if (!file.state || file.state === "ACTIVE") { onOk({ uri: file.uri, name: file.name }); return; }
+    if (file.state === "FAILED" || polls >= 30) { onErr(new Error("Google couldn't process the uploaded audio (state: " + file.state + ").")); return; }
+    setTimeout(function () {
+      httpGet("/v1beta/" + file.name + "?key=" + apiKey, function (b) {
+        var f2; try { f2 = JSON.parse(b); } catch (e) { f2 = file; }
+        waitUntilActive(f2, polls + 1);
+      }, function () { waitUntilActive(file, polls + 1); });
+    }, 2000);
+  }
+}
+
+function deleteUploadedFile(apiKey, name) {
+  if (!name) return;
+  apiRequest({ method: "DELETE", path: "/v1beta/" + name + "?key=" + apiKey, timeoutMs: 15000 }, function () {});
+}
+
+function readSseStream(body) {
+  var out = { text: "", finishReason: "", error: null };
+  String(body || "").split(/\r?\n\r?\n/).forEach(function (ev) {
+    var data = ev.split(/\r?\n/)
+      .filter(function (l) { return l.indexOf("data:") === 0; })
+      .map(function (l) { return l.slice(5).trim(); })
+      .join("");
+    if (!data) return;
+    var j;
+    try { j = JSON.parse(data); } catch (e) { return; }
+    if (j.error) { out.error = j.error; return; }
+    var c = j.candidates && j.candidates[0];
+    if (!c) return;
+    ((c.content && c.content.parts) || []).forEach(function (p) { if (p.text && !p.thought) out.text += p.text; });
+    if (c.finishReason) out.finishReason = c.finishReason;
+  });
+  return out;
+}
+
+function parseModelJson(text) {
+  try { return JSON.parse(text); }
+  catch (e) { return JSON.parse(String(text).replace(/```json|```/g, "").trim()); }
+}
+
+function transcribeAudio(opts, onDone, onError) {
+  var apiKey = opts.apiKey;
+  var preference = opts.model || "flash";
+  var audioFilePath = opts.audioFilePath;
+  var mimeType = opts.mimeType || "audio/wav";
+  var maxCharsPerLine = opts.maxCharsPerLine || 42;
+  var lineMode = opts.lineMode === "words" ? "words" : "chars";
+  var wordsPerLine = opts.wordsPerLine || 5;
+  var smart = !!opts.smart;
+  var onProgress = opts.onProgress || function () {};
+  var onPhase = opts.onPhase || function () {};
+
+  if (!apiKey) { onError(new Error("Missing Gemini API key.")); return; }
+
+  var audio;
+  try { audio = fs.readFileSync(audioFilePath); }
+  catch (e) { onError(new Error("Could not read exported audio: " + e.message)); return; }
+
+  var seconds = null;
+  if (/wav/i.test(mimeType)) {
+    var compact = compactWavForUpload(audio);
+    audio = compact.data;
+    seconds = compact.seconds;
+  }
+  var timeoutMs = Math.min(60000, STREAM_SILENCE_MS + Math.round((seconds || 0) * 30));
+
+  var sourceLanguage = opts.sourceLanguage || "Sinhala";
+  var isSinhala = sourceLanguage === "Sinhala";
+  var isAuto = sourceLanguage === "auto";
+
+  var lineBreakRule = (lineMode === "words")
+    ? ("Aim for about " + wordsPerLine + " words per line (a little less or more is fine if it reads more naturally).")
+    : ("Keep each line under " + maxCharsPerLine + (isSinhala ? " Sinhala" : "") + " characters.");
+
+  var languageRule = isAuto
+    ? "First identify the language that is mainly spoken, then write the transcript in that language, in its normal native script."
+    : "The speech is in " + sourceLanguage + ". Write the transcript in " + sourceLanguage + ", in its normal native script.";
+
+  onProgress("Checking available models…");
+  listModels(apiKey, function (models) {
+    var cands = applyExactModelOverride(rankCandidates(models, preference), opts.exactModel);
+    if (!cands.length) { onError(new Error("No usable Gemini model available on this account.")); return; }
+
+    var base = isSinhala
+      ? (smart ? SMART_INSTRUCTIONS : INSTRUCTIONS)
+      : (smart ? OTHER_SMART_INSTRUCTIONS : OTHER_INSTRUCTIONS);
+    var prompt = base.replace("{LINE_BREAK_RULE}", lineBreakRule).replace("{LANGUAGE_RULE}", languageRule);
+
+    onPhase("uploading");
+    if (audio.length > INLINE_AUDIO_MAX_BYTES) {
+      onProgress("Uploading audio (" + (audio.length / 1048576).toFixed(1) + " MB)…");
+      uploadAudioFile(apiKey, audio, mimeType, function (file) {
+        run({ file_data: { mime_type: mimeType, file_uri: file.uri } }, file.name);
+      }, onError);
+    } else {
+      run({ inline_data: { mime_type: mimeType, data: audio.toString("base64") } }, null);
+    }
+
+    function run(audioPart, uploadedName) {
+      var request = {
+        contents: [{ role: "user", parts: [{ text: prompt }, audioPart] }],
+        generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
+        timeoutMs: timeoutMs,
+        pinned: opts.exactModel || null
+      };
+      tryModelsInOrder(cands, apiKey, request,
+        function (respText, usedModel) {
+          deleteUploadedFile(apiKey, uploadedName);
+          onProgress("Transcribed with " + friendlyModelName(usedModel));
+          onPhase("parsing");
+          try {
+            var parsed = parseModelJson(respText);
+            var rawSegs = Array.isArray(parsed) ? parsed : parsed.segments;
+            if (!rawSegs || !rawSegs.length) {
+              onError(new Error("Model " + usedModel + " returned no segments. The audio may be silent or too long. Try a shorter clip.")); return;
+            }
+            var segs = rawSegs.map(function (s, i) {
+              return { id: i, start: Number(s.start_time), end: Number(s.end_time), text: String(s.sinhala_text || s.text || "").trim() };
+            });
+            onDone(segs, { language: isSinhala ? "Sinhala" : (String((parsed && parsed.language) || "").trim() || (isAuto ? "" : sourceLanguage)) });
+          } catch (e) { onError(new Error("Failed to parse response from " + usedModel + ": " + e.message)); }
+        },
+        function (finalErr) { deleteUploadedFile(apiKey, uploadedName); onError(finalErr); },
+        onProgress);
+    }
+  }, function (err) { onError(new Error("Couldn't list models: " + err.message)); });
+}
+
+var TRANSLATE_BATCH_SIZE = 60;
+var TRANSLATE_BATCH_ATTEMPTS = 3;
+
+function translateSegments(opts, onDone, onError) {
+  var apiKey = opts.apiKey;
+  var preference = opts.model || "flash";
+  var segments = opts.segments || [];
+  var onProgress = opts.onProgress || function () {};
+
+  var fromLabel = opts.fromLanguage || (opts.direction === "en-si" ? "English" : "Sinhala");
+  var toLabel = opts.toLanguage || (opts.direction === "en-si" ? "Sinhala" : "English");
+  var toFull = toLabel + (opts.toCode ? " (language code: " + opts.toCode + ")" : "");
+
+  if (!apiKey) { onError(new Error("Missing Gemini API key.")); return; }
+  if (!segments.length) { onError(new Error("No segments to translate.")); return; }
+
+  function buildInstructions(batch) {
+    return "You are translating video subtitle segments from " + fromLabel + " to " + toFull + ".\n\n" +
+      "Rules:\n" +
+      "1. Translate naturally, preserving tone and meaning, not word-for-word. Keep names, brands and numbers correct.\n" +
+      "2. Each input item has an \"i\" index. Return EXACTLY " + batch.length + " items, one per input item, each with the SAME \"i\" and its translation in \"t\". Never merge, split, add, or drop items.\n" +
+      "3. Keep each translation close in length to a normal subtitle line; don't pad with extra commentary.\n" +
+      "4. Write " + toLabel + " in its standard native script, never romanized/transliterated (unless that language is normally written in Latin letters).\n" +
+      "5. If an input item is empty, return an empty string for it.\n" +
+      "6. Return ONLY valid JSON, no markdown fences, no commentary:\n" +
+      '{ "translations": [ { "i": 0, "t": "..." }, ... ] }\n\n' +
+      "Input items:\n" +
+      JSON.stringify(batch.map(function (s) { return { i: s.i, t: s.text }; }));
+  }
+
+  var items = segments.map(function (s, i) { return { i: i, text: s.text || "" }; });
+  var batches = [];
+  for (var b = 0; b < items.length; b += TRANSLATE_BATCH_SIZE) batches.push(items.slice(b, b + TRANSLATE_BATCH_SIZE));
+
+  var results = new Array(segments.length);
+
+  onProgress("Checking available models…");
+  listModels(apiKey, function (models) {
+    var cands = applyExactModelOverride(rankCandidates(models, preference), opts.exactModel);
+    if (!cands.length) { onError(new Error("No usable Gemini model available on this account.")); return; }
+
+    function runBatch(bi, attempt) {
+      if (bi >= batches.length) { onDone(results); return; }
+      var batch = batches[bi];
+      onProgress("Translating to " + toLabel + " (" + (bi + 1) + "/" + batches.length + ")…");
+
+      var request = {
+        contents: [{ role: "user", parts: [{ text: buildInstructions(batch) }] }],
+        generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+        timeoutMs: STREAM_SILENCE_MS,
+        pinned: opts.exactModel || null
+      };
+
+      function retryOrFail(msg) {
+        if (attempt + 1 < TRANSLATE_BATCH_ATTEMPTS) { runBatch(bi, attempt + 1); }
+        else { onError(new Error(msg)); }
+      }
+
+      tryModelsInOrder(cands, apiKey, request,
+        function (respText, usedModel) {
+          var translated;
+          try {
+            var parsed = parseModelJson(respText);
+            translated = Array.isArray(parsed) ? parsed : parsed.translations;
+          } catch (e) {
+            retryOrFail("Failed to parse translation response from " + usedModel + ": " + e.message); return;
+          }
+          if (!Array.isArray(translated)) { retryOrFail("Model " + usedModel + " didn't return a translations array."); return; }
+
+          var byIndex = {};
+          translated.forEach(function (t) { if (t && t.i != null) byIndex[t.i] = String(t.t == null ? "" : t.t).trim(); });
+          var missing = batch.filter(function (it) { return byIndex[it.i] === undefined; });
+          if (missing.length) {
+            retryOrFail("Translation was incomplete (" + missing.length + " of " + batch.length + " lines missing from " + usedModel + "). Try again.");
+            return;
+          }
+          batch.forEach(function (it) { results[it.i] = byIndex[it.i]; });
+          runBatch(bi + 1, 0);
+        },
+        function (finalErr) { onError(finalErr); },
+        onProgress);
+    }
+
+    runBatch(0, 0);
+  }, function (err) { onError(new Error("Couldn't list models: " + err.message)); });
+}

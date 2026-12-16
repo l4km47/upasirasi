@@ -1,0 +1,22 @@
+Upasirasi offline transcription files
+
+whisper-cli, whisper-vad-speech-segments and the ggml / whisper libraries
+  whisper.cpp, https://github.com/ggml-org/whisper.cpp
+  MIT License, Copyright (c) 2023-2026 The ggml authors
+
+ggml-silero-v5.1.2.bin
+  Silero VAD, https://github.com/snakers4/silero-vad
+  MIT License, Copyright (c) 2020-present Silero Team
+  ggml conversion from https://huggingface.co/ggml-org/whisper-vad
+
+ggml-si-small-f16.bin, ggml-si-small-q8_0.bin
+  SinhaSpeech/whisper-small-sinhala-run12-best,
+  https://huggingface.co/SinhaSpeech/whisper-small-sinhala-run12-best
+  Apache License 2.0
+  Fine-tuned from openai/whisper-small (MIT License, Copyright (c) 2022 OpenAI)
+  Converted to ggml with whisper.cpp models/convert-h5-to-ggml.py,
+  q8_0 made with whisper-quantize.
+
+Full license texts:
+  MIT: https://opensource.org/license/mit
+  Apache 2.0: https://www.apache.org/licenses/LICENSE-2.0

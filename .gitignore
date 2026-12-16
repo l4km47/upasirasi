@@ -1,0 +1,7 @@
+dist/
+installer/obj/
+*.log
+.debug
+WorkflowIntegration.node
+Thumbs.db
+Desktop.ini

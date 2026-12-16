@@ -1,0 +1,19 @@
+@font-face { font-family: "SS Anton"; font-weight: 400; src: url("../fonts/anton-latin-400.woff2") format("woff2"); }
+@font-face { font-family: "SS Archivo Black"; font-weight: 400; src: url("../fonts/archivo-black-latin-400.woff2") format("woff2"); }
+@font-face { font-family: "SS Bangers"; font-weight: 400; src: url("../fonts/bangers-latin-400.woff2") format("woff2"); }
+@font-face { font-family: "SS Barlow Condensed"; font-weight: 800; src: url("../fonts/barlow-condensed-latin-800.woff2") format("woff2"); }
+@font-face { font-family: "SS Bebas Neue"; font-weight: 400; src: url("../fonts/bebas-neue-latin-400.woff2") format("woff2"); }
+@font-face { font-family: "SS Caveat"; font-weight: 700; src: url("../fonts/caveat-latin-700.woff2") format("woff2"); }
+@font-face { font-family: "SS DM Serif Display"; font-weight: 400; src: url("../fonts/dm-serif-display-latin-400.woff2") format("woff2"); }
+@font-face { font-family: "SS Inter"; font-weight: 800; src: url("../fonts/inter-latin-800.woff2") format("woff2"); }
+@font-face { font-family: "SS Inter Tight"; font-weight: 800; src: url("../fonts/inter-tight-latin-800.woff2") format("woff2"); }
+@font-face { font-family: "SS Montserrat"; font-weight: 700; src: url("../fonts/montserrat-latin-700.woff2") format("woff2"); }
+@font-face { font-family: "SS Montserrat"; font-weight: 800; src: url("../fonts/montserrat-latin-800.woff2") format("woff2"); }
+@font-face { font-family: "SS Playfair Display"; font-weight: 700; src: url("../fonts/playfair-display-latin-700.woff2") format("woff2"); }
+@font-face { font-family: "SS Plus Jakarta Sans"; font-weight: 800; src: url("../fonts/plus-jakarta-sans-latin-800.woff2") format("woff2"); }
+@font-face { font-family: "SS Poppins"; font-weight: 700; src: url("../fonts/poppins-latin-700.woff2") format("woff2"); }
+@font-face { font-family: "SS Poppins"; font-weight: 800; src: url("../fonts/poppins-latin-800.woff2") format("woff2"); }
+@font-face { font-family: "SS Noto Sans Sinhala"; font-weight: 700; src: url("../fonts/noto-sans-sinhala-sinhala-700.woff2") format("woff2"); unicode-range: U+0D80-0DFF, U+200C-200D, U+25CC; }
+@font-face { font-family: "SS Noto Serif Sinhala"; font-weight: 700; src: url("../fonts/noto-serif-sinhala-sinhala-700.woff2") format("woff2"); unicode-range: U+0D80-0DFF, U+200C-200D, U+25CC; }
+@font-face { font-family: "SS Abhaya Libre"; font-weight: 700; src: url("../fonts/abhaya-libre-sinhala-800.woff2") format("woff2"); unicode-range: U+0D80-0DFF, U+200C-200D, U+25CC; }
+@font-face { font-family: "SS Abhaya Libre"; font-weight: 700; src: url("../fonts/abhaya-libre-latin-800.woff2") format("woff2"); unicode-range: U+0000-00FF, U+2000-206F; }
