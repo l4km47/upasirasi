@@ -37,6 +37,11 @@ var CS_SI_SANS = ["SS Noto Sans Sinhala"], CS_SI_SERIF = ["SS Noto Serif Sinhala
 var CS_SI_SCALE = { "SS Noto Serif Sinhala": 1.05, "SS Abhaya Libre": 1.41 };
 var CS_SINHALA = ["Iskoola Pota", "Nirmala UI", "Noto Sans Sinhala", "Sinhala Sangam MN", "Sinhala MN", "Noto Serif Sinhala"];
 
+var CS_PLAIN_TEMPLATE = { id: "plainSub", name: "Plain subtitles", note: "White subtitle text with a black outline",
+  chunk: 0, lines: 2, widthFrac: 0.86, x: 0.5, y: 0.88, align: "center", size: 0.048, font: "medium", caps: false,
+  color: "#FFFFFF", accent: "#FFFFFF", keyword: null,
+  stroke: { w: 0.14, color: "#000000" }, shadow: { blur: 0.06, y: 0.03, color: "rgba(0,0,0,0.6)" }, perWord: "none", anim: "none" };
+
 var CAPTION_TEMPLATES = [
   { id: "boldPop", name: "Bold Pop", note: "Hormozi style: heavy caps, one keyword in colour",
     chunk: 3, lines: 2, widthFrac: 0.84, x: 0.5, y: 0.7, align: "center", size: 0.075, font: "heavy", caps: true,
@@ -1273,23 +1278,82 @@ function csRevealFx(motionId) {
   return map[motionId] || "pop";
 }
 
+var CS_SPEAKER_COLORS = ["#FFD23F", "#3FD0FF", "#FF6FB5", "#6BE37A", "#FF9F43", "#B48CFF"];
+
+function csSpeakerOrder(segments) {
+  var seen = [];
+  (segments || []).forEach(function (s) { var k = s.speaker || ""; if (k && seen.indexOf(k) < 0) seen.push(k); });
+  return seen;
+}
+
+function _csHexRgb(c) {
+  var m = /^#?([0-9a-f]{6})$/i.exec(String(c || "").trim());
+  if (!m) return null;
+  var n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function csSpeakerColor(order, speaker, baseColor) {
+  var i = order.indexOf(speaker || "");
+  if (i <= 0 || order.length < 2) return null;
+  var base = _csHexRgb(baseColor);
+  var pal = CS_SPEAKER_COLORS.filter(function (c) {
+    var r = _csHexRgb(c);
+    return !base || Math.abs(r[0] - base[0]) + Math.abs(r[1] - base[1]) + Math.abs(r[2] - base[2]) > 150;
+  });
+  if (!pal.length) pal = CS_SPEAKER_COLORS;
+  return pal[(i - 1) % pal.length];
+}
+
 function csChunks(segments, tpl) {
   var out = [];
   segments.forEach(function (seg) {
     var words = String(seg.text || "").split(/\s+/).filter(Boolean);
     if (!words.length || !(seg.end > seg.start)) return;
     if (seg.hook) { out.push({ start: seg.start, end: seg.end, words: words, hook: true }); return; }
+    var wt = seg.words && seg.words.length === words.length && seg.words.every(function (w, k) { return w.text === words[k] && w.end >= w.start; }) ? seg.words : null;
     var n = tpl.chunk > 0 ? Math.ceil(words.length / tpl.chunk) : 1;
     var per = Math.ceil(words.length / n);
     var total = words.join(" ").length, at = 0;
     for (var i = 0; i < words.length; i += per) {
       var part = words.slice(i, i + per), len = part.join(" ").length + (i + per < words.length ? 1 : 0);
-      var s = seg.start + (seg.end - seg.start) * at / total, e = seg.start + (seg.end - seg.start) * Math.min(1, (at + len) / total);
-      out.push({ start: s, end: i + per >= words.length ? seg.end : e, words: part });
+      var last = i + per >= words.length;
+      var s, e, times = null;
+      if (wt) {
+        times = wt.slice(i, i + per).map(function (w) { return w.start; });
+        s = i === 0 ? seg.start : times[0];
+        e = last ? seg.end : wt[i + per].start;
+        times[0] = s;
+      } else {
+        s = seg.start + (seg.end - seg.start) * at / total;
+        e = last ? seg.end : seg.start + (seg.end - seg.start) * Math.min(1, (at + len) / total);
+      }
+      out.push({ start: s, end: e, words: part, times: times, speaker: seg.speaker || "" });
       at += len;
     }
   });
+  var laneEnds = [];
+  out.slice().sort(function (a, b) { return a.start - b.start; }).forEach(function (c) {
+    if (c.hook) { c.lane = 0; return; }
+    var l = 0;
+    while (l < laneEnds.length && laneEnds[l] > c.start + 0.001) l++;
+    laneEnds[l] = c.end;
+    c.lane = l;
+  });
   return out;
+}
+
+function _csShiftLay(lay, dy) {
+  if (!dy) return lay;
+  lay.lines.forEach(function (l) { l.cy += dy; });
+  lay.words.forEach(function (w) { w.cy += dy; });
+  return lay;
+}
+
+function _csLaneLift(lay) {
+  var h = 0;
+  lay.lines.forEach(function (l) { h += l.h; });
+  return h + lay.base * 0.35;
 }
 
 function _csValueAt(keys, t) {
@@ -1334,7 +1398,8 @@ function csRenderJob(job, cb) {
       var T = job.tplFor ? job.tplFor(ci) : tpl;
       var kw = csKeywordsFor(c.words, T);
       var total = c.words.join(" ").length, at = 0, starts = [];
-      c.words.forEach(function (w) { starts.push(fr(c.start + (c.end - c.start) * at / total)); at += w.length + 1; });
+      if (c.times) starts = c.times.map(fr);
+      else c.words.forEach(function (w) { starts.push(fr(c.start + (c.end - c.start) * at / total)); at += w.length + 1; });
       var capEnd = fr(c.end);
       var full = job.motionFor ? job.motionFor(capEnd - starts[0]) : null;
       for (var k = 0; k < c.words.length; k++) {
@@ -1358,9 +1423,9 @@ function csRenderJob(job, cb) {
     var n = T.perWord === "none" ? 1 : c.words.length;
     var total = c.words.join(" ").length, at = 0;
     for (var k = 0; k < n; k++) {
-      var off = n === 1 ? 0 : (c.end - c.start) * at / total;
+      var off = n === 1 ? 0 : (c.times ? c.times[k] - c.start : (c.end - c.start) * at / total);
       at += c.words[k].length + 1;
-      var next = k + 1 < n ? (c.end - c.start) * at / total : c.end - c.start;
+      var next = k + 1 < n ? (c.times ? c.times[k + 1] - c.start : (c.end - c.start) * at / total) : c.end - c.start;
       states.push({ cap: c, ci: ci, kw: kw, tpl: T, active: n === 1 ? -1 : k, off: off, dur: next - off, full: full });
     }
   });
@@ -1377,18 +1442,25 @@ function csRenderJob(job, cb) {
           lastCap = -1; i++;
           continue;
         }
-        if (st.ci !== lastCap) { lay = csLayout(ctx, st.cap.words, st.kw, st.tpl, W, H, job); lastCap = st.ci; }
+        if (st.ci !== lastCap) {
+          lay = csLayout(ctx, st.cap.words, st.kw, st.tpl, W, H, job);
+          if (st.cap.lane > 0) _csShiftLay(lay, -st.cap.lane * _csLaneLift(lay));
+          lastCap = st.ci;
+        }
         ctx.clearRect(0, 0, W, H);
-        csDraw(ctx, lay, st.tpl, st.reveal && st.tpl.perWord === "none" ? -1 : st.active, job.colors || {}, st.reveal || null);
-        var file = _cspath.join(job.outDir, job.prefix + "_" + ("0000" + st.ci).slice(-5) + "_" + ("0" + (st.active < 0 ? 0 : st.active)).slice(-2) +
-          (st.reveal ? "_" + ("0" + st.frame).slice(-2) : "") + ".png");
+        var colors = job.colors || {};
+        var spc = job.speakerOrder ? csSpeakerColor(job.speakerOrder, st.cap.speaker, (job.colors && job.colors.color) || st.tpl.color) : null;
+        if (spc) { colors = {}; for (var ck in job.colors || {}) colors[ck] = job.colors[ck]; colors.color = spc; }
+        csDraw(ctx, lay, st.tpl, st.reveal && st.tpl.perWord === "none" ? -1 : st.active, colors, st.reveal || null);
+        var file = _cspath.join(job.outDir, job.prefix + "_" + _csTag(st.ci, 4) + "_" + _csTag(st.active < 0 ? 0 : st.active, 2) +
+          (st.reveal ? "_" + _csTag(st.frame, 2) : "") + ".png");
         _csfs.writeFileSync(file, Buffer.from(canvas.toDataURL("image/png").split(",")[1], "base64"));
         if (st.reveal) {
-          items.push({ path: file, start: Math.round(st.start * 1e4) / 1e4, end: Math.round(st.end * 1e4) / 1e4, motion: st.motion });
+          items.push({ path: file, start: Math.round(st.start * 1e4) / 1e4, end: Math.round(st.end * 1e4) / 1e4, motion: st.motion, lane: st.cap.lane || 0, speaker: st.cap.speaker || "" });
         } else {
           var start = st.cap.start + st.off;
           items.push({ path: file, start: Math.round(start * 1000) / 1000, end: Math.round((start + st.dur) * 1000) / 1000,
-            motion: csSliceMotion(st.full, st.off, st.dur) });
+            motion: csSliceMotion(st.full, st.off, st.dur), lane: st.cap.lane || 0, speaker: st.cap.speaker || "" });
         }
         i++;
       }
@@ -1397,6 +1469,14 @@ function csRenderJob(job, cb) {
     if (i < states.length) { setTimeout(step, 0); return; }
     cb(null, items);
   })();
+}
+
+function _csTag(n, w) {
+  var s = "";
+  n = Math.max(0, Math.floor(n));
+  do { s = String.fromCharCode(97 + n % 26) + s; n = Math.floor(n / 26); } while (n > 0);
+  while (s.length < w) s = "a" + s;
+  return s;
 }
 
 function _csRenderHookFrames(ctx, canvas, W, H, st, job, fps) {
@@ -1412,7 +1492,7 @@ function _csRenderHookFrames(ctx, canvas, W, H, st, job, fps) {
   };
   var n = 0, out = [];
   var save = function (a, b) {
-    var f = _cspath.join(job.outDir, job.prefix + "_" + ("0000" + st.ci).slice(-5) + "_hook_" + ("00" + (n++)).slice(-3) + ".png");
+    var f = _cspath.join(job.outDir, job.prefix + "_" + _csTag(st.ci, 4) + "_hook_" + _csTag(n++, 3) + ".png");
     _csfs.writeFileSync(f, Buffer.from(canvas.toDataURL("image/png").split(",")[1], "base64"));
     out.push({ path: f, start: Math.round((st.cap.start + a) * 1e4) / 1e4, end: Math.round((st.cap.start + b) * 1e4) / 1e4,
       motion: st.motion ? csSliceMotion(st.motion, a, b - a) : null, hook: true });
@@ -1441,8 +1521,15 @@ function _csHookState(c, ci, job) {
     motion: job.hookMotionFor ? job.hookMotionFor(c.end - c.start) : null };
 }
 
+function _csCover(ctx, img, cw, ch) {
+  var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return;
+  var k = Math.max(cw / iw, ch / ih), w = iw * k, h = ih * k;
+  ctx.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
+}
+
 function csRenderPreview(canvas, tpl, opt) {
-  var W = 1920, H = 1080;
+  var W = opt.W || 1920, H = opt.H || 1080;
   var ctx = canvas.getContext("2d");
   var cw = canvas.width, ch = canvas.height;
   var bg = ctx.createLinearGradient(0, 0, cw, ch);
@@ -1450,6 +1537,7 @@ function csRenderPreview(canvas, tpl, opt) {
   else { bg.addColorStop(0, "#3a3f4b"); bg.addColorStop(1, "#14161c"); }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (opt.noBg) ctx.clearRect(0, 0, cw, ch);
+  else if (opt.bgImage) { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cw, ch); _csCover(ctx, opt.bgImage, cw, ch); }
   else {
     ctx.fillStyle = bg; ctx.fillRect(0, 0, cw, ch);
     if (tpl.id === "yellowKeyword") { ctx.fillStyle = "#1D1E25"; ctx.fillRect(cw * 0.5, 0, cw * 0.5, ch); }
@@ -1466,6 +1554,38 @@ function csRenderPreview(canvas, tpl, opt) {
   var act = tpl.perWord === "none" ? -1 : Math.max(0, Math.floor(words.length / 2) - 1);
   if (opt.reveal) act = tpl.perWord === "none" ? -1 : opt.reveal.upTo;
   csDraw(ctx, lay, t2, act, opt.colors || {}, opt.reveal || null);
+  ctx.restore();
+}
+
+function csDrawChunkAt(canvas, tpl, c, t, opt) {
+  var W = opt.W || 1920, H = opt.H || 1080;
+  var ctx = canvas.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.scale(canvas.width / W, canvas.height / H);
+  var p = {}; for (var k0 in opt) p[k0] = opt[k0];
+  var t2 = {}; for (var k1 in tpl) t2[k1] = tpl[k1];
+  var kw = csKeywordsFor(c.words, t2);
+  var lay = csLayout(ctx, c.words, kw, t2, W, H, p);
+  if (c.lane > 0) _csShiftLay(lay, -c.lane * _csLaneLift(lay));
+  var starts = [], total = c.words.join(" ").length, at = 0;
+  if (c.times) starts = c.times.slice();
+  else c.words.forEach(function (w) { starts.push(c.start + (c.end - c.start) * at / total); at += w.length + 1; });
+  var k = 0;
+  while (k + 1 < starts.length && starts[k + 1] <= t) k++;
+  var colors = opt.colors || {};
+  if (opt.speakerOrder) {
+    var spc = csSpeakerColor(opt.speakerOrder, c.speaker, colors.color || t2.color);
+    if (spc) { var cc = {}; for (var ck in colors) cc[ck] = colors[ck]; cc.color = spc; colors = cc; }
+  }
+  var act = t2.perWord === "none" || c.words.length < 2 ? -1 : k, reveal = null;
+  if (opt.wordReveal) {
+    var ent = opt.wordReveal === "drop" ? 0.36 : opt.wordReveal === "cut" ? 0 : 0.24;
+    reveal = { upTo: k, p: ent ? Math.max(0, Math.min(1, (t - starts[k]) / ent)) : 1, fx: opt.wordReveal };
+    act = t2.perWord === "none" ? -1 : k;
+  }
+  csDraw(ctx, lay, t2, act, colors, reveal);
   ctx.restore();
 }
 

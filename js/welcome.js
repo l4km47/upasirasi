@@ -144,9 +144,57 @@ function _wcRenderGpu() {
   $("wcGpuBtn").textContent = "Download (" + localAiFormatBytes(dl) + _wcEta(dl) + ")";
 }
 
+function _wcRenderVoice() {
+  var box = $("wcVoice");
+  if (!localAiPlatformKey()) { box.style.display = "none"; return; }
+  var ready = localAiVoiceDetectionReady(), busy = localAiIsDownloading();
+  _wcBadge("wcVoiceBadge", ready ? "ok" : "info", ready ? "Installed" : "Recommended");
+  $("wcVoiceCancel").style.display = busy && _wc.busy === "voice" ? "" : "none";
+  var btn = $("wcVoiceBtn");
+  if (ready) {
+    btn.style.display = "none";
+    $("wcVoiceSize").textContent = "Installed in " + localAiVoiceTimingDir() + ".";
+    return;
+  }
+  if (!_wc.manifest) { btn.style.display = "none"; $("wcVoiceSize").textContent = "Checking the download size…"; return; }
+  var dl = localAiVoiceTimingSize(_wc.manifest);
+  if (!dl) { btn.style.display = "none"; $("wcVoiceSize").textContent = "Voice detection isn't available for this computer yet."; return; }
+  var part = localAiVoiceTimingReady() ? " Speech timing is already installed; this adds telling voices apart." : "";
+  $("wcVoiceSize").textContent = localAiFormatBytes(dl) + " download" + _wcEta(dl) + "." + part;
+  btn.style.display = busy ? "none" : "";
+  btn.textContent = "Download (" + localAiFormatBytes(dl) + _wcEta(dl) + ")";
+}
+
+function _wcStartVoice() {
+  var t0 = Date.now();
+  _wc.busy = "voice";
+  $("wcVoiceStatus").textContent = "";
+  $("wcVoiceProg").style.display = "";
+  $("wcVoiceProgLabel").textContent = "Starting…";
+  localAiInstallVoiceTiming({ dir: _wcInstallDir(), onProgress: function (p) { _wcProgress("wcVoice", p, t0); } }, function (err) {
+    _wc.busy = "";
+    $("wcVoiceProg").style.display = "none";
+    $("wcVoiceStatus").textContent = err ? (err.code === "cancelled" ? "Download paused. Press Download to continue where it stopped." : err.message) : "Voice detection is ready.";
+    try { refreshLocalVtLine(); } catch (e) {}
+    wcRender();
+  });
+  wcRender();
+}
+
+function refreshLocalVtLine() {
+  var line = $("localVtLine"), row = $("localVtRow"), btn = $("localVtBtn");
+  if (!line) return;
+  if (!localAiPlatformKey()) { row.style.display = "none"; return; }
+  var ready = localAiVoiceDetectionReady(), some = localAiVoiceTimingReady() || localAiSpeakersReady();
+  line.textContent = ready ? "Voice detection: installed. Each voice gets its own lines, colour and timing."
+    : some ? "Voice detection: speech timing only. Install the rest to tell voices apart."
+    : "Voice detection: not installed. Voices aren't told apart and Gemini timing is estimated.";
+  btn.textContent = ready ? "Remove" : "Install";
+}
+
 function wcRender() {
   if (!$("tab-welcome")) return;
-  [_wcRenderKeys, _wcRenderPreset, _wcRenderOffline, _wcRenderGpu].forEach(function (f) { try { f(); } catch (e) {} });
+  [_wcRenderKeys, _wcRenderPreset, _wcRenderVoice, _wcRenderOffline, _wcRenderGpu].forEach(function (f) { try { f(); } catch (e) {} });
   var sp = $("wcSpeed");
   if (_wc.speed > 0) sp.textContent = "Your connection: about " + localAiFormatBytes(_wc.speed) + "/s. Download times below are estimates.";
   else if (_wc.speed === 0) sp.textContent = "Couldn't measure your connection speed, so download times aren't shown.";
@@ -231,6 +279,8 @@ function _wcInit() {
   $("wcOfflineBtn").addEventListener("click", _wcStartOffline);
   $("wcOfflineCancel").addEventListener("click", function () { _wc.chainGpu = false; localAiCancelDownload(); });
   $("wcGpuBtn").addEventListener("click", _wcStartGpu);
+  $("wcVoiceBtn").addEventListener("click", _wcStartVoice);
+  $("wcVoiceCancel").addEventListener("click", function () { localAiCancelDownload(); });
   $("wcGpuCancel").addEventListener("click", function () { localAiCancelDownload(); });
   $("wcGpuUse").addEventListener("change", function () { localAiGpuSetEnabled($("wcGpuUse").checked); wcRender(); try { refreshLocalAiCard(); } catch (e) {} });
   function finish() { saveUiPrefs({ welcomeDone: true }); showPage("source"); }
@@ -270,6 +320,16 @@ document.addEventListener("DOMContentLoaded", function () {
       setTimeout(function () { try { $("wcGpu").scrollIntoView({ block: "start" }); } catch (e) {} }, 60);
     });
     refreshLocalGpuLine();
+    refreshLocalVtLine();
+    $("localVtBtn").addEventListener("click", function () {
+      if (localAiVoiceDetectionReady()) {
+        localAiRemoveVoiceTiming(); refreshLocalVtLine();
+        if (localAiVoiceTimingReady()) $("localVtLine").textContent = "Voice detection removed. Speech timing stays, it's part of the offline engine.";
+        return;
+      }
+      showPage("welcome");
+      setTimeout(function () { try { $("wcVoice").scrollIntoView({ block: "start" }); } catch (e) {} }, 60);
+    });
     var prefs = loadUiPrefs();
     var configured = !!loadApiKey() || localAiReady() || elevenKeyReady();
     if (!prefs.welcomeDone && !configured) showPage("welcome");

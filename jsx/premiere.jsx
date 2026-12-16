@@ -681,6 +681,21 @@ function ppGetFrameInfo() {
   } catch (e) { return _res({ ok: false, error: String(e) }); }
 }
 
+function ppGrabFrame(filePath) {
+  try {
+    var seq = _seq();
+    if (!seq) return _res({ ok: false, code: "NO_SEQ", error: "No active sequence." });
+    app.enableQE();
+    var qs = qe.project.getActiveSequence();
+    if (!qs) return _res({ ok: false, error: "Couldn't reach the sequence." });
+    var tc = seq.CTI.timecode;
+    qs.exportFramePNG(tc, filePath);
+    var w = 1920, h = 1080;
+    try { w = Number(seq.frameSizeHorizontal) || w; h = Number(seq.frameSizeVertical) || h; } catch (e) {}
+    return _res({ ok: true, path: filePath, w: w, h: h });
+  } catch (e) { return _res({ ok: false, error: String(e) }); }
+}
+
 function ppListVideoTracks() {
   try {
     var seq = _seq();

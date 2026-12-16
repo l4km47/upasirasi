@@ -36,15 +36,15 @@ def entry(folder, name, exe=False):
     }
 
 
-def cuda_files():
-    path = os.path.join(src, "win_cuda")
+def gz_files(group):
+    path = os.path.join(src, group)
     meta_path = os.path.join(path, "files.json")
     if not os.path.isfile(meta_path):
         return []
     meta = json.load(open(meta_path, encoding="utf-8"))
     out = []
     for name in sorted(meta):
-        gz = entry("win_cuda", name + ".gz")
+        gz = entry(group, name + ".gz")
         out.append({
             "name": name,
             "size": meta[name]["size"],
@@ -71,7 +71,8 @@ manifest = {
         "common": folder("common"),
         "mac": folder("mac", True),
         "win": folder("win"),
-        "win_cuda": cuda_files(),
+        "win_cuda": gz_files("win_cuda"),
+        "win_diar": gz_files("win_diar"),
     },
     "models": [
         {

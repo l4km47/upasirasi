@@ -6,6 +6,14 @@ Sinhala subtitles for Premiere Pro and DaVinci Resolve Studio.
 
 Transcribe the timeline, fix the text, then put it back as captions or styled caption clips.
 
+![Upasirasi in DaVinci Resolve: review lanes per voice and styled captions placed on a track per voice](docs/screenshot.webp)
+
+- Finds each voice in the clip and transcribes every speech piece on its own
+- Review lines in one lane per voice: drag to retime, trim the edges, move a line to another voice, split, join and undo
+- Styled captions highlight each word as it is spoken, in a colour per voice
+- The style preview plays your own lines over a frame from your video
+- Place each voice on its own video track, or pick an existing track per voice
+
 ## Install
 
 Windows (PowerShell):
@@ -91,11 +99,13 @@ The panel downloads the offline transcription files from the `local-ai` release.
 - Sinhala model: [SinhaSpeech/whisper-small-sinhala-run12-best](https://huggingface.co/SinhaSpeech/whisper-small-sinhala-run12-best) converted to ggml (f16 and q8_0)
 - Any language models: OpenAI Whisper small and large-v3-turbo from [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp)
 - Voice detection: Silero VAD from [ggml-org/whisper-vad](https://huggingface.co/ggml-org/whisper-vad)
+- Speaker detection: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v2.0.4 speaker diarization (pyannote segmentation and 3D-Speaker embedding models)
 
 ## Credits
 
 - Unicode to FM Abhaya mapping: UCSC Language Technology Research Laboratory
 - Offline transcription: [whisper.cpp](https://github.com/ggml-org/whisper.cpp), the SinhaSpeech model and OpenAI Whisper
+- Speaker detection: sherpa-onnx, see `local-ai/THIRD-PARTY-LICENSES.txt`
 - GPU speed-up: NVIDIA CUDA runtime, see `local-ai/THIRD-PARTY-LICENSES.txt`
 - Fonts: SIL Open Font License, see `fonts/OFL.txt`
 - `js/lib/CSInterface.js`: Adobe

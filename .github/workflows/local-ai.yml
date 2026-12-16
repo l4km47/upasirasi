@@ -6,7 +6,7 @@ on:
       version:
         description: Manifest version
         required: true
-        default: "3"
+        default: "5"
 
 env:
   WHISPER_TAG: v1.9.1
@@ -14,6 +14,7 @@ env:
   MODEL_REV: 96eac6280bc937432db4b58c5ec2641826732552
   OPENAI_WHISPER_REV: 86098128c0b4f24f0e2aa2994de830614b474227
   GGML_MODELS_REV: 5359861c739e955e79d9a303bcbc70fb988958b1
+  SHERPA_TAG: v2.0.4
   RELEASE_TAG: local-ai
 
 jobs:
@@ -53,6 +54,38 @@ jobs:
           PY
           for f in cuda/*; do gzip -9 -n -c "$f" > "out/win_cuda/$(basename "$f").gz"; done
           ls -l out/win_cuda
+
+      - name: Take the speaker detector
+        run: |
+          B=https://github.com/k2-fsa/sherpa-onnx/releases/download
+          mkdir -p diar out/win_diar
+          curl -fsSL --retry 5 --retry-all-errors -o s.tar.bz2 "$B/$SHERPA_TAG/sherpa-onnx-$SHERPA_TAG-win-x64-shared-MD-Release-no-tts.tar.bz2"
+          curl -fsSL --retry 5 --retry-all-errors -o seg.tar.bz2 "$B/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
+          curl -fsSL --retry 5 --retry-all-errors -o diar/3dspeaker-campplus-zh-en-advanced.onnx "$B/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
+          printf '%s  %s\n' \
+            1499cb2ef70798fec2cd9061ef7d632b4cd437bb6505d253d19f8fa4156bba24 s.tar.bz2 \
+            24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488 seg.tar.bz2 \
+            53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b diar/3dspeaker-campplus-zh-en-advanced.onnx \
+            | sha256sum -c -
+          tar -xjf s.tar.bz2
+          tar -xjf seg.tar.bz2
+          for f in sherpa-onnx-offline-speaker-diarization.exe onnxruntime.dll onnxruntime_providers_shared.dll; do
+            cp "sherpa-onnx-$SHERPA_TAG-win-x64-shared-MD-Release-no-tts/bin/$f" diar/
+          done
+          cp sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx diar/pyannote-segmentation-3.0.int8.onnx
+          python3 - <<'PY'
+          import hashlib, json, os
+          out = {}
+          for n in sorted(os.listdir("diar")):
+              h = hashlib.sha256()
+              with open(os.path.join("diar", n), "rb") as f:
+                  for b in iter(lambda: f.read(1 << 20), b""):
+                      h.update(b)
+              out[n] = {"size": os.path.getsize(os.path.join("diar", n)), "sha256": h.hexdigest()}
+          json.dump(out, open("out/win_diar/files.json", "w"), indent=1)
+          PY
+          for f in diar/*; do gzip -9 -n -c "$f" > "out/win_diar/$(basename "$f").gz"; done
+          ls -l out/win_diar
 
       - uses: actions/upload-artifact@v4
         with:
@@ -132,5 +165,5 @@ jobs:
               --notes "Files the panel downloads for offline transcription. Rebuilt from public sources by .github/workflows/local-ai.yml."
           fi
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            files/common/* files/win/* files/win_cuda/*.gz files/models/*
+            files/common/* files/win/* files/win_cuda/*.gz files/win_diar/*.gz files/models/*
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber files/manifest.json

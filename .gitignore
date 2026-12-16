@@ -5,3 +5,4 @@ installer/obj/
 WorkflowIntegration.node
 Thumbs.db
 Desktop.ini
+__pycache__/

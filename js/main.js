@@ -4,19 +4,13 @@ var os = cep_node.require("os");
 var path = cep_node.require("path");
 
 var currentSegments = [];
+var _lastTranscribeInfo = null;
 
 var lastTranscribedAudioPath = null;
-var editorNeedsWaveformRefresh = false;
-var editorSegments = [];
-var editorHistory = null;
-var editorWaveformPeaks = null;
-var editorAudioDuration = 0;
-var editorSelectedBoundary = null;
 
 var currentAudioSource = "-1";
 var audioInPoint = null;
 var audioOutPoint = null;
-var editorAutosaveTimer = null;
 
 var extensionRoot = cs.getSystemPath(SystemPath.EXTENSION);
 try {
@@ -254,7 +248,7 @@ function callJsx(fnCall) {
 function esc(s) { return String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
 
 var STEP_PAGES = ["source", "generate", "review", "animate", "place"];
-var TOOL_TITLES = { welcome: "Setup guide", editor: "Fine-tune timing", voice: "Text to speech", converter: "Font converter", settings: "Settings", about: "About" };
+var TOOL_TITLES = { welcome: "Setup guide", voice: "Text to speech", converter: "Font converter", settings: "Settings", about: "About" };
 var _currentPage = "source", _lastStep = "source", _genStage = "input", _placeMode = "track";
 function showPage(tabName) {
   if (tabName === "home") tabName = "source";
@@ -281,12 +275,12 @@ function showPage(tabName) {
   closeToolsMenu();
   try { window.scrollTo(0, 0); } catch (e) {}
   if (tabName === "converter") { try { refreshTemplateStatus(); } catch (e) {} }
-  if (tabName === "animate") { try { refreshAnimationLibrary(); updateAnimWordSplitUI(); } catch (e) {} }
+  if (tabName === "animate") { try { refreshAnimationLibrary(); updateAnimWordSplitUI(); } catch (e) {} try { _capGrabFrame(false); _capPlayPreview(); } catch (e) {} }
   if (tabName === "generate") { try { refreshSttModelList(); } catch (e) {} }
   if (tabName === "review") updateReviewEmpty();
   if (tabName === "place") { applyPlaceMode(); if (_placeMode === "styled") { try { refreshVideoTracks(true); } catch (e) {} } }
   if (tabName === "voice") { try { refreshTtsModelList(); } catch (e) {} }
-  if (tabName === "editor") { try { openEditorTab(); } catch (e) {} }
+  if (tabName === "review") { try { reviewShow(false); } catch (e) {} }
   if (tabName === "welcome") { try { openWelcome(); } catch (e) {} }
   updateStatusBar();
 }
@@ -327,9 +321,13 @@ function applyPlaceMode() {
     b.classList.toggle("is-on", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
-  $("trackPop").style.display = styled ? "" : "none";
+  var resolveTrack = HOST.isResolve && !styled;
+  $("trackPop").style.display = styled || resolveTrack ? "" : "none";
   $("applyBtn").style.display = styled ? "none" : "";
+  $("applyBtn").textContent = resolveTrack ? "Add subtitles" : "Add subtitle track";
+  $("srtPoolBtn").style.display = resolveTrack ? "" : "none";
   $("addAnimBtn").style.display = styled ? "" : "none";
+  if (resolveTrack) { try { refreshVideoTracks(true); } catch (e) {} }
   updatePlaceSummary();
 }
 
@@ -340,9 +338,11 @@ function updatePlaceSummary() {
   var lang = "–";
   try { if (n) lang = subtitleLangByCode(currentSubtitleLang).name; } catch (e) {}
   $("sumLang").textContent = lang;
-  $("sumTarget").textContent = _placeMode === "styled"
-    ? "Video track " + $("trackBtnLabel").textContent
-    : (HOST.isResolve ? "Subtitle track" : "Caption track");
+  var plan = _trackPlan();
+  var multi = plan.voices.length > 1 ? plan.voices.map(function (v) { return "Voice " + (plan.voices.indexOf(v) + 1) + " to " + _trackName(plan.pick[v]); }).join(", ") : "";
+  $("sumTarget").textContent = _placeMode === "styled" || HOST.isResolve
+    ? (multi || "Video track " + $("trackBtnLabel").textContent)
+    : "Caption track";
 }
 
 function clearNotices() {
@@ -403,7 +403,7 @@ function initTabs() {
   });
   $("reviewImportBtn").addEventListener("click", function () { handleImportSrt(false); });
   $("sbHost").textContent = HOST.name;
-  if (HOST.isResolve) $("placeTrackDesc").textContent = "Plain text captions on a subtitle track. You can edit the text later; set the font in the Inspector.";
+  if (HOST.isResolve) $("placeTrackDesc").textContent = "Plain white subtitles on a video track, at the right times, one colour per voice. Or put an SRT in the Media Pool for Resolve's subtitle track.";
   _placeMode = loadUiPrefs().placeMode === "styled" ? "styled" : "track";
   initToolsMenu();
   setTimeout(function () { showPage(_lastStep); }, 0);
@@ -575,12 +575,10 @@ function handleImportSrt(fromAnim) {
     var segs = clean.map(function (s, i) { return { id: i + 1, start: s.start, end: s.end, text: s.text }; });
     var si = segs.some(function (s) { return /[\u0D80-\u0DFF]/.test(s.text); });
     var lang = si ? { code: "si", name: "Sinhala" } : { code: "en", name: "English" };
-    sourceSegments = segs.map(function (s) { return { id: s.id, start: s.start, end: s.end, text: s.text }; });
+    sourceSegments = segs.map(copySegment);
     sourceLang = lang;
     currentSegments = segs;
     currentSubtitleLang = lang.code;
-    editorNeedsWaveformRefresh = true;
-    editorSegments = []; editorHistory = null;
     try { clearAutosave(extensionRoot); } catch (e) {}
     $("revertAllUniBtn").style.display = "none";
     $("convAllHint").textContent = "";
@@ -595,7 +593,7 @@ function handleImportSrt(fromAnim) {
     if (fromAnim) {
       try { if (_capSource === "styled") renderCapGallery(); } catch (e) {}
       animShowSuccess(info + " Pick a style and press Add to timeline.", "Subtitles imported");
-    } else showSuccess("Subtitles imported", info + " Fine-tune them, style them in Animated captions, or press Add to timeline.");
+    } else showSuccess("Subtitles imported", info + " Fix them in Review, style them, or press Add to timeline.");
   });
 }
 
@@ -798,29 +796,36 @@ function renderModelList(containerEl, list, selectedId, onSelect) {
 }
 
 async function refreshSttModelList() {
-  var container = $("sttModelList");
+  var sel = $("sttModelPick"), hint = $("sttModelHint");
+  if (!sel) return;
   var apiKey = loadApiKey();
   if (!apiKey) {
-    container.innerHTML = '<div class="hint" style="margin:0;">Add your Gemini API key in Settings first.</div>';
+    sel.innerHTML = '<option value="auto">Auto</option>';
+    hint.textContent = "Add your Gemini API key in Settings first.";
     return;
   }
-  container.innerHTML = '<div class="hint" style="margin:0;">Loading models…</div>';
   listModels(apiKey, function (models) {
     var preference = $("modelSelect") ? $("modelSelect").value : "flash";
     var list = buildFriendlyModelList(models, preference);
-    if (sttModelMode !== "manual") { renderAutoModelHint(container, list); return; }
-    if (!selectedSttModel || !list.some(function (m) { return m.id === selectedSttModel; })) {
-      var saved = loadUiPrefs().sttModel;
-      selectedSttModel = (saved && list.some(function (m) { return m.id === saved; })) ? saved : (list[0] ? list[0].id : null);
-    }
-    function onPick(id) {
-      selectedSttModel = id;
-      saveUiPrefs({ sttModel: id });
-      renderModelList(container, list, id, onPick);
-    }
-    renderModelList(container, list, selectedSttModel, onPick);
+    if (!selectedSttModel) selectedSttModel = loadUiPrefs().sttModel || null;
+    if (selectedSttModel && !list.some(function (m) { return m.id === selectedSttModel; })) { selectedSttModel = null; sttModelMode = "auto"; }
+    sel.innerHTML = "";
+    var auto = document.createElement("option");
+    auto.value = "auto";
+    auto.textContent = "Auto" + (list[0] ? " (uses " + list[0].label + ")" : "");
+    sel.appendChild(auto);
+    list.forEach(function (m) {
+      var o = document.createElement("option");
+      o.value = m.id;
+      o.textContent = m.label + (m.tag && m.tag !== "recommended" ? " (" + m.tag + ")" : "");
+      sel.appendChild(o);
+    });
+    sel.value = sttModelMode === "manual" && selectedSttModel ? selectedSttModel : "auto";
+    hint.textContent = sel.value === "auto"
+      ? "Auto starts with " + (list[0] ? list[0].label : "the best model") + " and switches to another model if it's busy."
+      : friendlyModelName(sel.value) + " is used for every piece. If it's busy, another model stands in and the result says so.";
   }, function (err) {
-    container.innerHTML = '<div class="hint error" style="margin:0;">Couldn\'t load models: ' + err.message + '</div>';
+    hint.textContent = "Couldn't load models: " + err.message;
   });
 }
 
@@ -875,209 +880,26 @@ function fmtTime(sec) {
   return m + ":" + (s < 10 ? "0" : "") + s;
 }
 
-function initEditorSegments() {
-  editorSegments = currentSegments.map(function (s) {
-    var copy = { id: s.id, start: s.start, end: s.end, text: s.text, speaker: s.speaker || "", hook: !!s.hook };
-    ensureWords(copy);
-    return copy;
-  });
-  editorHistory = createHistory(50);
-  editorHistory.push(editorSegments);
-  editorSelectedBoundary = null;
+
+function copySegment(s) {
+  var o = { id: s.id, start: s.start, end: s.end, text: s.text };
+  if (s.speaker) o.speaker = s.speaker;
+  if (s.hook) o.hook = true;
+  if (s.words && s.words.length) o.words = s.words.map(function (w) { return { text: w.text, start: w.start, end: w.end }; });
+  return o;
 }
 
-function pushEditorHistory() {
-  editorHistory.push(editorSegments);
-  scheduleAutosave();
-  updateUndoRedoButtons();
+function shiftSegment(s, dt) {
+  var o = copySegment(s);
+  o.start += dt; o.end += dt;
+  if (o.words) o.words.forEach(function (w) { w.start += dt; w.end += dt; });
+  return o;
 }
 
-function updateUndoRedoButtons() {
-  $("editorUndoBtn").disabled = !editorHistory.canUndo();
-  $("editorRedoBtn").disabled = !editorHistory.canRedo();
-}
-
-function scheduleAutosave() {
-  var dot = $("editorAutosaveDot");
-  var label = $("editorAutosaveLabel");
-  dot.classList.remove("saved");
-  label.textContent = "Saving…";
-  clearTimeout(editorAutosaveTimer);
-  editorAutosaveTimer = setTimeout(function () {
-    writeAutosave(extensionRoot, editorSegments);
-    dot.classList.add("saved");
-    label.textContent = "Saved " + new Date().toLocaleTimeString();
-  }, 800);
-}
-
-async function openEditorTab() {
-  if (!currentSegments.length) {
-    $("editorEmptyState").style.display = "";
-    $("editorWorkspace").style.display = "none";
-    return;
-  }
-  $("editorEmptyState").style.display = "none";
-  $("editorWorkspace").style.display = "";
-
-  if (!editorSegments.length) {
-    var draft = readAutosave(extensionRoot);
-    if (draft && draft.segments && draft.segments.length) {
-      $("editorRestoreBanner").style.display = "flex";
-      $("editorRestoreMsg").textContent = "A previous editing session (" + draft.segments.length +
-        " segments, saved " + new Date(draft.savedAt).toLocaleString() + ") was found. Restore it, or start fresh from the latest transcription.";
-    }
-    initEditorSegments();
-  }
-
-  if (editorNeedsWaveformRefresh || !editorWaveformPeaks) {
-    await loadEditorAudio();
-    editorNeedsWaveformRefresh = false;
-  }
-
-  renderEditorSegList();
-  updateUndoRedoButtons();
-}
-
-async function loadEditorAudio() {
-  var audioEl = $("editorAudioEl");
-  if (!lastTranscribedAudioPath || !fs.existsSync(lastTranscribedAudioPath)) {
-    $("editorKeyHint").textContent = "No audio available for playback (transcribe again to enable it). Editing still works without it.";
-    editorWaveformPeaks = null;
-    drawWaveform();
-    return;
-  }
-  var wf = extractWaveformPeaks(lastTranscribedAudioPath, 600);
-  if (wf) { editorWaveformPeaks = wf.peaks; editorAudioDuration = wf.durationSeconds; }
-  try {
-    var data = fs.readFileSync(lastTranscribedAudioPath);
-    var blob = new Blob([data], { type: "audio/wav" });
-    audioEl.src = URL.createObjectURL(blob);
-  } catch (e) {
-    $("editorKeyHint").textContent = "Couldn't load audio for playback: " + e.message;
-  }
-  drawWaveform();
-}
-
-function drawWaveform() {
-  var canvas = $("editorWaveform");
-  var ctx = canvas.getContext("2d");
-  var w = canvas.width = canvas.clientWidth || 640;
-  var h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
-  if (!editorWaveformPeaks) return;
-
-  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#1473e6";
-  var barWidth = w / editorWaveformPeaks.length;
-  editorWaveformPeaks.forEach(function (peak, i) {
-    var barHeight = Math.max(1, peak * (h - 4));
-    var x = i * barWidth;
-    var y = (h - barHeight) / 2;
-    ctx.fillRect(x, y, Math.max(1, barWidth - 0.5), barHeight);
-  });
-}
-
-function seekAudioTo(t) {
-  var audioEl = $("editorAudioEl");
-  if (audioEl.src) audioEl.currentTime = Math.max(0, t);
-  updatePlayheadVisual(t);
-}
-
-function updatePlayheadVisual(t) {
-  var canvas = $("editorWaveform");
-  var wrapWidth = canvas.clientWidth || 640;
-  var dur = editorAudioDuration || 1;
-  var x = Math.min(1, t / dur) * wrapWidth;
-  $("editorPlayhead").style.left = x + "px";
-  $("editorTimeDisplay").textContent = fmtTime(t) + " / " + fmtTime(dur);
-}
-
-var timelineDragState = null;
-
-function renderTimelineTrack() {
-  var track = $("editorTimelineTrack");
-  if (!track) return;
-  track.innerHTML = "";
-  var dur = editorAudioDuration || 1;
-
-  editorSegments.forEach(function (seg, idx) {
-    var block = document.createElement("div");
-    block.className = "timeline-block";
-    var leftPct = Math.max(0, (seg.start / dur) * 100);
-    var widthPct = Math.max(0.4, ((seg.end - seg.start) / dur) * 100);
-    block.style.left = leftPct + "%";
-    block.style.width = widthPct + "%";
-    block.dataset.segIdx = idx;
-    block.title = seg.start.toFixed(2) + "s – " + seg.end.toFixed(2) + "s";
-
-    var label = document.createElement("div");
-    label.className = "timeline-block-label";
-    label.textContent = seg.text;
-    block.appendChild(label);
-
-    var leftHandle = document.createElement("div");
-    leftHandle.className = "timeline-handle left";
-    var rightHandle = document.createElement("div");
-    rightHandle.className = "timeline-handle right";
-    block.appendChild(leftHandle);
-    block.appendChild(rightHandle);
-
-    leftHandle.addEventListener("mousedown", function (e) { startTimelineDrag(e, idx, "resize-left"); });
-    rightHandle.addEventListener("mousedown", function (e) { startTimelineDrag(e, idx, "resize-right"); });
-    block.addEventListener("mousedown", function (e) {
-      if (e.target === leftHandle || e.target === rightHandle) return;
-      startTimelineDrag(e, idx, "move");
-    });
-
-    track.appendChild(block);
-  });
-}
-
-function startTimelineDrag(e, segIdx, mode) {
-  e.preventDefault();
-  var track = $("editorTimelineTrack");
-  timelineDragState = {
-    segIdx: segIdx, mode: mode,
-    startMouseX: e.clientX,
-    origStart: editorSegments[segIdx].start,
-    origEnd: editorSegments[segIdx].end,
-    trackWidth: track.clientWidth || 640,
-    duration: editorAudioDuration || 1
-  };
-  document.addEventListener("mousemove", handleTimelineDragMove);
-  document.addEventListener("mouseup", handleTimelineDragEnd);
-}
-
-function handleTimelineDragMove(e) {
-  if (!timelineDragState) return;
-  var st = timelineDragState;
-  var deltaPx = e.clientX - st.startMouseX;
-  var deltaTime = (deltaPx / st.trackWidth) * st.duration;
-  var seg = editorSegments[st.segIdx];
-
-  if (st.mode === "move") {
-    var dur = st.origEnd - st.origStart;
-    var newStart = Math.max(0, st.origStart + deltaTime);
-    var newEnd = newStart + dur;
-    if (newEnd > st.duration) { newEnd = st.duration; newStart = newEnd - dur; }
-    seg.start = newStart; seg.end = newEnd;
-  } else if (st.mode === "resize-left") {
-    seg.start = Math.max(0, Math.min(st.origEnd - 0.1, st.origStart + deltaTime));
-  } else if (st.mode === "resize-right") {
-    seg.end = Math.min(st.duration, Math.max(st.origStart + 0.1, st.origEnd + deltaTime));
-  }
-  renderTimelineTrack();
-}
-
-function handleTimelineDragEnd() {
-  if (!timelineDragState) return;
-  var seg = editorSegments[timelineDragState.segIdx];
-  rescaleWordsToSpan(seg, seg.start, seg.end);
-  timelineDragState = null;
-  document.removeEventListener("mousemove", handleTimelineDragMove);
-  document.removeEventListener("mouseup", handleTimelineDragEnd);
-  renderTimelineTrack();
-  renderEditorSegList();
-  pushEditorHistory();
+function speakerList(segs) {
+  var seen = [];
+  (segs || []).forEach(function (s) { var k = s.speaker || ""; if (k && seen.indexOf(k) < 0) seen.push(k); });
+  return seen;
 }
 
 function rescaleWordsToSpan(seg, newStart, newEnd) {
@@ -1095,243 +917,12 @@ function rescaleWordsToSpan(seg, newStart, newEnd) {
   seg.end = newEnd;
 }
 
-function renderEditorSegList() {
-  var list = $("editorSegList");
-  list.innerHTML = "";
-
-  editorSegments.forEach(function (seg, segIdx) {
-    ensureWords(seg);
-    var card = document.createElement("div");
-    card.className = "editor-seg-card";
-    card.dataset.segIdx = segIdx;
-
-    var head = document.createElement("div");
-    head.className = "editor-seg-head";
-
-    var time = document.createElement("span");
-    time.className = "editor-seg-time";
-    time.textContent = seg.start.toFixed(2) + "s – " + seg.end.toFixed(2) + "s";
-
-    var speaker = document.createElement("input");
-    speaker.className = "editor-seg-speaker";
-    speaker.placeholder = "Speaker (optional)";
-    speaker.value = seg.speaker || "";
-    speaker.addEventListener("change", function () {
-      seg.speaker = speaker.value;
-      pushEditorHistory();
-    });
-
-    var actions = document.createElement("div");
-    actions.className = "editor-seg-actions";
-
-    var mergeBtn = document.createElement("button");
-    mergeBtn.type = "button";
-    mergeBtn.className = "btn btn-outline btn-xs";
-    mergeBtn.textContent = "Merge up";
-    mergeBtn.title = "Merge with previous segment";
-    mergeBtn.disabled = segIdx === 0;
-    mergeBtn.addEventListener("click", function () { mergeWithPrevious(segIdx); });
-
-    actions.appendChild(mergeBtn);
-
-    var hookLbl = document.createElement("label");
-    hookLbl.className = "editor-hook" + (seg.hook ? " is-on" : "");
-    hookLbl.title = "Mark as a hook: Animated captions draws this line in the hook style";
-    var hookCb = document.createElement("input");
-    hookCb.type = "checkbox"; hookCb.checked = !!seg.hook;
-    hookCb.addEventListener("change", function () {
-      seg.hook = hookCb.checked;
-      hookLbl.classList.toggle("is-on", seg.hook);
-      card.classList.toggle("is-hook", seg.hook);
-      var cs = currentSegments[segIdx];
-      if (cs && Math.abs(cs.start - seg.start) < 0.01 && Math.abs(cs.end - seg.end) < 0.01) cs.hook = seg.hook;
-      pushEditorHistory();
-      try { refreshHookInfo(); } catch (e) {}
-    });
-    var hookTxt = document.createElement("span"); hookTxt.textContent = "Hook";
-    hookLbl.appendChild(hookCb); hookLbl.appendChild(hookTxt);
-    if (seg.hook) card.classList.add("is-hook");
-
-    head.appendChild(time); head.appendChild(speaker); head.appendChild(hookLbl); head.appendChild(actions);
-    card.appendChild(head);
-
-    var wordsRow = document.createElement("div");
-    wordsRow.className = "editor-words";
-
-    seg.words.forEach(function (word, wIdx) {
-      var chip = document.createElement("span");
-      chip.className = "editor-word";
-      if (editorSelectedBoundary && editorSelectedBoundary.segIndex === segIdx && editorSelectedBoundary.wordIndex === wIdx) {
-        chip.classList.add("selected");
-      }
-
-      var input = document.createElement("input");
-      input.value = word.text;
-      input.size = Math.max(3, String(word.text || "").length + 1);
-      input.addEventListener("input", function () { input.size = Math.max(3, input.value.length + 1); });
-      input.addEventListener("change", function () {
-        word.text = input.value;
-        syncSegmentFromWords(seg);
-        pushEditorHistory();
-      });
-      input.addEventListener("focus", function () { editorSelectedBoundary = { segIndex: segIdx, wordIndex: wIdx }; });
-
-      var timeLabel = document.createElement("span");
-      timeLabel.className = "editor-word-time";
-      timeLabel.textContent = word.start.toFixed(2);
-
-      chip.appendChild(input); chip.appendChild(timeLabel);
-      wordsRow.appendChild(chip);
-
-      if (wIdx < seg.words.length - 1) {
-        var nudge = document.createElement("div");
-        nudge.className = "editor-boundary-nudge";
-        var up = document.createElement("button"); up.textContent = "+"; up.title = "Move boundary later (+0.05s)";
-        var down = document.createElement("button"); down.textContent = "\u2212"; down.title = "Move boundary earlier (-0.05s)";
-        up.addEventListener("click", function () { nudgeWordBoundary(segIdx, wIdx, 0.05); });
-        down.addEventListener("click", function () { nudgeWordBoundary(segIdx, wIdx, -0.05); });
-        nudge.appendChild(up); nudge.appendChild(down);
-        wordsRow.appendChild(nudge);
-
-        var splitBtn = document.createElement("button");
-        splitBtn.type = "button";
-        splitBtn.className = "btn btn-outline btn-xs";
-        splitBtn.innerHTML = '<svg class="i"><use href="#i-scissors"/></svg>'; splitBtn.setAttribute("aria-label", "Split segment here");
-        splitBtn.title = "Split segment here";
-        splitBtn.addEventListener("click", function () { splitAt(segIdx, wIdx + 1); });
-        wordsRow.appendChild(splitBtn);
-      }
-    });
-
-    card.appendChild(wordsRow);
-    list.appendChild(card);
-  });
-
-  renderTimelineTrack();
-}
-
-function nudgeWordBoundary(segIdx, wordIdx, delta) {
-  var seg = editorSegments[segIdx];
-  var w1 = seg.words[wordIdx], w2 = seg.words[wordIdx + 1];
-  var newT = w1.end + delta;
-  var minT = w1.start + 0.05, maxT = w2.end - 0.05;
-  newT = Math.max(minT, Math.min(maxT, newT));
-  w1.end = newT; w2.start = newT;
-  syncSegmentFromWords(seg);
-  renderEditorSegList();
-  pushEditorHistory();
-}
-
-function splitAt(segIdx, wordSplitIndex) {
-  var seg = editorSegments[segIdx];
-  var halves = splitSegmentAtWord(seg, wordSplitIndex);
-  if (!halves) return;
-  editorSegments.splice(segIdx, 1, halves[0], halves[1]);
-  renderEditorSegList();
-  pushEditorHistory();
-}
-
-function mergeWithPrevious(segIdx) {
-  if (segIdx === 0) return;
-  var merged = mergeSegments(editorSegments[segIdx - 1], editorSegments[segIdx]);
-  editorSegments.splice(segIdx - 1, 2, merged);
-  renderEditorSegList();
-  pushEditorHistory();
-}
-
-function handleEditorReplaceAll() {
-  var find = $("editorFindInput").value;
-  var replace = $("editorReplaceInput").value;
-  if (!find) return;
-  var result = findReplaceAll(editorSegments, find, replace);
-  editorSegments = result.segments.map(function (s) { ensureWords(s); return s; });
-  renderEditorSegList();
-  pushEditorHistory();
-  $("editorApplyHint").textContent = "Replaced " + result.count + " occurrence(s).";
-}
-
-function handleEditorUndo() {
-  var prev = editorHistory.undo();
-  if (!prev) return;
-  editorSegments = prev;
-  renderEditorSegList();
-  updateUndoRedoButtons();
-}
-function handleEditorRedo() {
-  var next = editorHistory.redo();
-  if (!next) return;
-  editorSegments = next;
-  renderEditorSegList();
-  updateUndoRedoButtons();
-}
-
-function handleEditorPlayPause() {
-  var audioEl = $("editorAudioEl");
-  if (!audioEl.src) return;
-  if (audioEl.paused) { audioEl.play(); } else { audioEl.pause(); }
-}
-
-function handleEditorApply() {
-  currentSegments = editorSegments.map(function (s) {
-    return { id: s.id, start: s.start, end: s.end, text: s.text, speaker: s.speaker, hook: !!s.hook };
-  });
-  renderSegmentPreview(currentSegments);
-  $("segCount").textContent = currentSegments.length;
-  clearAutosave(extensionRoot);
-  try { refreshHookInfo(); } catch (e) {}
-  $("editorApplyHint").textContent = "Applied " + currentSegments.length + " segments. Export and placement now use the edited version.";
-}
-
-function handleEditorRestoreDraft() {
-  var draft = readAutosave(extensionRoot);
-  if (!draft) return;
-  editorSegments = draft.segments.map(function (s) { ensureWords(s); return s; });
-  editorHistory = createHistory(50);
-  editorHistory.push(editorSegments);
-  $("editorRestoreBanner").style.display = "none";
-  renderEditorSegList();
-  updateUndoRedoButtons();
-}
-function handleEditorDiscardDraft() {
-  clearAutosave(extensionRoot);
-  $("editorRestoreBanner").style.display = "none";
-}
-
-function editorKeydownHandler(e) {
-  if (!$("tab-editor").classList.contains("active")) return;
-  var tag = e.target && e.target.tagName;
-  var mod = e.ctrlKey || e.metaKey, k = String(e.key).toLowerCase();
-  var wantUndo = mod && k === "z" && !e.shiftKey, wantRedo = mod && (k === "y" || (k === "z" && e.shiftKey));
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
-    if (wantUndo) { e.preventDefault(); handleEditorUndo(); }
-    else if (wantRedo) { e.preventDefault(); handleEditorRedo(); }
-    return;
-  }
-  if (e.key === " ") { e.preventDefault(); handleEditorPlayPause(); }
-  else if (wantUndo) { e.preventDefault(); handleEditorUndo(); }
-  else if (wantRedo) { e.preventDefault(); handleEditorRedo(); }
-  else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-    if (!editorSelectedBoundary) return;
-    e.preventDefault();
-    nudgeWordBoundary(editorSelectedBoundary.segIndex, editorSelectedBoundary.wordIndex, e.key === "ArrowLeft" ? -0.05 : 0.05);
-  }
-  else if (e.key === "Enter") {
-    if (!editorSelectedBoundary) return;
-    e.preventDefault();
-    splitAt(editorSelectedBoundary.segIndex, editorSelectedBoundary.wordIndex + 1);
-  }
-  else if (e.key === "Backspace" && editorSelectedBoundary) {
-    e.preventDefault();
-    mergeWithPrevious(editorSelectedBoundary.segIndex);
-  }
-}
-
 function handleReset() {
   currentSegments = [];
   sourceSegments = [];
   sourceLang = { code: "si", name: "Sinhala" };
   currentSubtitleLang = "si";
-  $("segmentList").innerHTML = "";
+  $("rvLanes").innerHTML = "";
   $("segCount").textContent = "0";
   $("previewSection").style.display = "none";
   setGenerateStage("input");
@@ -1348,12 +939,7 @@ function handleReset() {
   STEP_ORDER.forEach(function (s) { markStep(s, null); });
   $("generateBtn").disabled = false;
   updateAnimWordSplitUI();
-  editorSegments = [];
-  editorHistory = null;
-  editorSelectedBoundary = null;
-  $("editorEmptyState").style.display = "";
-  $("editorWorkspace").style.display = "none";
-  $("editorRestoreBanner").style.display = "none";
+  try { rv.sel = -1; rv.history = null; $("rvWorkspace").style.display = "none"; $("rvAudio").pause(); } catch (e) {}
 }
 
 async function handleGenerate() {
@@ -1438,10 +1024,32 @@ async function handleGenerate() {
     var chosenTarget = selectedTargetLang();
 
     if (useLocal || useEleven) smartMode = false;
+    var speechSpans = null, speakerTurns = null, vtNote = "", wav16 = null, pieces = null, pieceNote = "";
+    if (!useEleven) {
+      if (localAiVoiceTimingReady() || localAiSpeakersReady()) {
+        setProgress(40, "Finding who speaks when…");
+        var vinfo = await new Promise(function (res) {
+          localAiVoiceInfo(audioPath, function (err, info) { res(err ? null : info); }, !useLocal);
+        });
+        if (vinfo) {
+          wav16 = vinfo.wav16 || null;
+          if (!useLocal && vinfo.spans && vinfo.spans.length) speechSpans = vinfo.spans;
+          if (vinfo.turns && vinfo.turns.length) speakerTurns = vinfo.turns;
+        }
+        if (!useLocal && wav16 && speakerTurns) {
+          pieces = vtPieces(speakerTurns, speechSpans, actualAudioDuration || 0);
+          if (!pieces.length) pieces = null;
+        }
+      }
+      if (!localAiVoiceDetectionReady()) {
+        vtNote = " To tell voices apart and sync each line to its voice, install Voice detection in Settings > Free offline transcription.";
+      }
+    }
     await new Promise(function (resolve) {
       var engineOpts = { apiKey: apiKey, model: model, sourceLanguage: (chosenSource.code === SOURCE_AUTO.code ? "auto" : chosenSource.name), exactModel: (sttModelMode === "manual" ? selectedSttModel : null), audioFilePath: audioPath, mimeType: "audio/wav",
           maxCharsPerLine: lineSettings.maxCharsPerLine, lineMode: lineSettings.mode, wordsPerLine: lineSettings.wordsPerLine,
           smart: smartMode,
+          speechSpans: speechSpans, speakerTurns: speakerTurns,
           onPhase: function (phase) {
             if (phase === "uploading") { setProgress(55, useLocal ? "Transcribing on this computer…" : useEleven ? "Uploading to ElevenLabs…" : (smartMode ? "Transcribing (smart mode) with Gemini…" : "Transcribing with Gemini…")); }
             if (phase === "parsing") { markStep("upload", "done"); markStep("parse", "active"); setProgress(85, "Building subtitle segments…"); }
@@ -1461,29 +1069,37 @@ async function handleGenerate() {
           sourceLang = heard;
           var targetLang = (chosenTarget.code === TARGET_SAME.code) ? heard : chosenTarget;
 
-          var rescaleInfo = { rescaled: false };
-          if (actualAudioDuration && !useLocal && !useEleven) {
-            var rr = rescaleSegmentsToDuration(segs, actualAudioDuration);
-            segs = rr.segments;
-            rescaleInfo = rr;
+          var rescaleInfo = { rescaled: false }, aligned = null, spkInfo = null;
+          if (info && info.pieces) {
+            segs = vtFinishPieces(segs, speakerTurns, speechSpans, actualAudioDuration || 0).map(function (s, i) { s.id = i + 1; return s; });
+            aligned = { mode: "pieces" };
+          } else if (!useLocal && !useEleven) {
+            if (speechSpans) {
+              aligned = alignToSpeech(segs, speechSpans, actualAudioDuration || 0);
+              segs = aligned.segments.map(function (s, i) { s.id = i + 1; return s; });
+            } else if (actualAudioDuration) {
+              var rr = rescaleSegmentsToDuration(segs, actualAudioDuration);
+              segs = rr.segments;
+              rescaleInfo = rr;
+            }
+          }
+
+          if (speakerTurns && !(info && info.pieces)) {
+            spkInfo = assignSpeakers(segs, speakerTurns, actualAudioDuration || 0, speechSpans);
+            segs = spkInfo.segments.map(function (s, i) { s.id = i + 1; return s; });
           }
 
           if (timelineOffset > 0) {
-            segs = segs.map(function (s) {
-              return { id: s.id, start: s.start + timelineOffset, end: s.end + timelineOffset, text: s.text };
-            });
+            segs = segs.map(function (s) { return shiftSegment(s, timelineOffset); });
           }
 
-          sourceSegments = segs.map(function (s) { return { id: s.id, start: s.start, end: s.end, text: s.text }; });
+          sourceSegments = segs.map(copySegment);
 
           try {
             var stableAudioPath = path.join(os.tmpdir(), "sinhala_editor_audio.wav");
             fs.copyFileSync(audioPath, stableAudioPath);
             fs.unlinkSync(audioPath);
             lastTranscribedAudioPath = stableAudioPath;
-            editorNeedsWaveformRefresh = true;
-            editorSegments = [];
-            editorHistory = null;
             clearAutosave(extensionRoot);
           } catch (e) { try { fs.unlinkSync(audioPath); } catch (e2) {} }
 
@@ -1507,15 +1123,26 @@ async function handleGenerate() {
                 return;
               }
               var lineDesc = lineSettings.mode === "words" ? (lineSettings.wordsPerLine + " words/line") : (lineSettings.maxCharsPerLine + " chars/line");
-              var syncNote = rescaleInfo.rescaled
-                ? (" Timing was auto-corrected to match the real audio length (Gemini's own estimate was off by " + Math.abs(Math.round((1 - 1 / rescaleInfo.scale) * 100)) + "%).")
+              var ti = _lastTranscribeInfo || {};
+              var modelNote = !useLocal && !useEleven && ti.models && ti.models.length
+                ? " Transcribed with " + ti.models.join(", ") + (ti.pieces ? ", " + ti.pieces + " speech piece" + (ti.pieces === 1 ? "" : "s") + (ti.failed ? " (" + ti.failed + " failed)" : "") : ", whole clip at once") + "." + pieceNote
                 : "";
+              var pickedModel = sttModelMode === "manual" && selectedSttModel ? friendlyModelName(selectedSttModel) : "";
+              if (pickedModel && ti.models && ti.models.length && ti.models.indexOf(pickedModel) < 0) modelNote += " " + pickedModel + " wasn't available, so another model stood in.";
+              var syncNote = aligned && aligned.mode !== "none"
+                ? " Timing matched to where each voice speaks." + (speakerTurns ? "" : vtNote)
+                : rescaleInfo.rescaled
+                ? (" Timing was auto-corrected to match the real audio length (Gemini's own estimate was off by " + Math.abs(Math.round((1 - 1 / rescaleInfo.scale) * 100)) + "%).")
+                : (!useEleven ? vtNote : "");
+              var nSpk = speakerList(finalSegs).length;
+              if (nSpk > 1) syncNote += " " + nSpk + " voices, each in its own colour" + (spkInfo && spkInfo.split ? " (" + spkInfo.split + " line" + (spkInfo.split === 1 ? "" : "s") + " split where the voice changes)" : "") + ".";
+              else if (speakerTurns) syncNote += " One voice found.";
               var translated = (lang.code !== heard.code);
               var langNote = translated
                 ? (" Translated from " + heard.name + " to " + lang.name + ". Set a caption font that supports " + lang.name + " in Window > Captions.")
                 : (lang.code === "si" ? "" : (" Language: " + lang.name + ". Set a caption font that supports it in Window > Captions."));
               showSuccess(translated ? "Subtitles ready in " + lang.name : "Transcription complete",
-                finalSegs.length + " subtitle segments ready (" + (useLocal || useEleven ? engineLabel : (smartMode ? "smart mode" : "literal mode")) + ", " + lineDesc + ")." + langNote + syncNote + " Review the text, then add it to the timeline.");
+                finalSegs.length + " subtitle segments ready (" + (useLocal || useEleven ? engineLabel : (smartMode ? "smart mode" : "literal mode")) + ", " + lineDesc + ")." + modelNote + langNote + syncNote + " Review the text, then add it to the timeline.");
             }, 400);
             resolve();
           }
@@ -1531,7 +1158,7 @@ async function handleGenerate() {
               onProgress: function (m) { $("progressLabel").textContent = m; } },
             function (translations) {
               markStep("translate", "done");
-              finish(segs.map(function (s, i) { return { id: s.id, start: s.start, end: s.end, text: translations[i], isFM: false }; }), targetLang, null);
+              finish(segs.map(function (s, i) { return { id: s.id, start: s.start, end: s.end, text: translations[i], isFM: false, speaker: s.speaker || "" }; }), targetLang, null);
             },
             function (err) {
               markStep("translate", null);
@@ -1539,7 +1166,13 @@ async function handleGenerate() {
             }
           );
         };
-      var onErr = function (err) { showErrorBanner({ error: err.message }); resolve(); };
+      var onErr = function (err) { if (wav16) { try { fs.unlinkSync(wav16); } catch (e) {} } showErrorBanner({ error: err.message }); resolve(); };
+      var segsDone = onSegs;
+      onSegs = function (segs, info) {
+        if (wav16) { try { fs.unlinkSync(wav16); } catch (e) {} }
+        _lastTranscribeInfo = info || null;
+        segsDone(segs, info);
+      };
       if (useEleven) {
         engineOpts.apiKey = elevenKey;
         engineOpts.languageCode = chosenSource.code === SOURCE_AUTO.code ? "" : chosenSource.code;
@@ -1547,6 +1180,16 @@ async function handleGenerate() {
       } else if (useLocal) {
         engineOpts.languageCode = chosenSource.code === SOURCE_AUTO.code ? "" : chosenSource.code;
         localTranscribe(engineOpts, onSegs, onErr);
+      }
+      else if (pieces) {
+        engineOpts.wav16 = wav16;
+        engineOpts.pieces = pieces;
+        setProgress(55, "Transcribing " + pieces.length + " speech piece" + (pieces.length === 1 ? "" : "s") + " with Gemini…");
+        transcribePieces(engineOpts, onSegs, function (err) {
+          pieceNote = " Piece by piece failed (" + err.message.split("\n")[0] + "), so the whole clip was sent at once.";
+          setProgress(55, "Transcribing the whole clip with Gemini…");
+          transcribeAudio(engineOpts, onSegs, onErr);
+        });
       }
       else transcribeAudio(engineOpts, onSegs, onErr);
     });
@@ -1557,58 +1200,15 @@ async function handleGenerate() {
   }
 }
 
-function renderSegmentPreview(segments) {
-  var list = $("segmentList");
-  list.innerHTML = "";
-  segments.forEach(function (seg, idx) {
-    var row = document.createElement("div"); row.className = "segment-row";
-    var time = document.createElement("div"); time.className = "time";
-    time.textContent = seg.start.toFixed(1) + "s\n" + seg.end.toFixed(1) + "s";
-    var col = document.createElement("div"); col.className = "segment-col";
-    var ta = document.createElement("textarea"); ta.value = seg.text; ta.rows = 2;
-    if (seg.isFM) ta.style.fontFamily = "'FMAbhaya','FM Abhaya',monospace";
-    ta.addEventListener("input", function (e) { currentSegments[idx].text = e.target.value; updateLineBreakPreviewFor(idx); });
-    var wrapPreview = document.createElement("div");
-    wrapPreview.className = "line-preview";
-    wrapPreview.id = "linePreview_" + idx;
-    col.appendChild(ta); col.appendChild(wrapPreview);
-    row.appendChild(time); row.appendChild(col); list.appendChild(row);
-  });
-  updateAllLineBreakPreviews();
-}
-
-function updateLineBreakPreviewFor(idx) {
-  var el = $("linePreview_" + idx);
-  if (!el || !currentSegments[idx]) return;
-  var seg = currentSegments[idx];
-  var s = getLineBreakSettings();
-
-  if (!seg.text || !seg.text.trim()) { el.innerHTML = ""; return; }
-
-  if (s.mode === "words") {
-    var wordCount = seg.text.trim().split(/\s+/).filter(Boolean).length;
-    var maxPerCue = s.wordsPerLine * 2;
-    if (wordCount > maxPerCue) {
-      var cueCount = Math.ceil(wordCount / maxPerCue);
-      el.innerHTML = '<span class="line-preview-label">Will become ' + cueCount + ' cues, ' + s.wordsPerLine + ' words/line:</span>';
-      var firstChunk = seg.text.trim().split(/\s+/).slice(0, maxPerCue).join(" ");
-      el.innerHTML += wrapByWordCount(firstChunk, s.wordsPerLine).split("\n").map(function (l) {
-        return '<div class="line-preview-line">' + escapeHtml(l) + '</div>';
-      }).join("") + '<span class="line-preview-label">…and more</span>';
-    } else {
-      el.innerHTML = wrapByWordCount(seg.text, s.wordsPerLine).split("\n").map(function (l) {
-        return '<div class="line-preview-line">' + escapeHtml(l) + '</div>';
-      }).join("");
-    }
-  } else {
-    el.innerHTML = wrapSinhalaText(seg.text, s.maxCharsPerLine).split("\n").map(function (l) {
-      return '<div class="line-preview-line">' + escapeHtml(l) + '</div>';
-    }).join("");
-  }
+function renderSegmentPreview(segments, keepHistory) {
+  $("segCount").textContent = currentSegments.length;
+  if (!keepHistory) _capFrame.tried = false;
+  if (keepHistory) { rvRender(); rvCommit(); }
+  else reviewShow(true);
 }
 
 function updateAllLineBreakPreviews() {
-  currentSegments.forEach(function (s, i) { updateLineBreakPreviewFor(i); });
+  try { rvBreakPreview(); } catch (e) {}
 }
 
 function escapeHtml(s) {
@@ -1624,13 +1224,13 @@ function handleConvertAllFm() {
   currentSegments = currentSegments.map(function (s) {
     var uni = (s.uniText != null) ? s.uniText : s.text;
     return {
-      id: s.id, start: s.start, end: s.end,
+      id: s.id, start: s.start, end: s.end, speaker: s.speaker,
       uniText: uni,
       text: unicodeToFM(uni),
-      isFM: true, hook: !!s.hook
+      isFM: true, hook: !!s.hook, words: s.words
     };
   });
-  renderSegmentPreview(currentSegments);
+  renderSegmentPreview(currentSegments, true);
   $("revertAllUniBtn").style.display = "";
   $("convAllHint").textContent = "All " + currentSegments.length + " segments converted to FM Abhaya. Install the FM Abhaya font so captions render correctly.";
 }
@@ -1640,11 +1240,11 @@ function handleRevertAllUni() {
   currentSegments = currentSegments.map(function (s) {
     return {
       id: s.id, start: s.start, end: s.end,
-      text: (s.uniText != null) ? s.uniText : s.text,
-      isFM: false, hook: !!s.hook
+      text: (s.uniText != null) ? s.uniText : s.text, speaker: s.speaker,
+      isFM: false, hook: !!s.hook, words: s.words
     };
   });
-  renderSegmentPreview(currentSegments);
+  renderSegmentPreview(currentSegments, true);
   $("revertAllUniBtn").style.display = "none";
   $("convAllHint").textContent = "Segments restored to Sinhala Unicode.";
 }
@@ -1657,7 +1257,7 @@ function handleTranslateToTarget() {
   if (!apiKey) { hint.textContent = "Add your Gemini API key in the Settings tab first."; hint.classList.add("error"); return; }
 
   if (currentSubtitleLang === sourceLang.code && !currentSegments.some(function (s) { return s.isFM; })) {
-    sourceSegments = currentSegments.map(function (s) { return { id: s.id, start: s.start, end: s.end, text: s.text }; });
+    sourceSegments = currentSegments.map(copySegment);
   }
 
   var picked = selectedTargetLang();
@@ -1672,7 +1272,7 @@ function handleTranslateToTarget() {
   }
 
   if (lang.code === sourceLang.code) {
-    show(sourceSegments.map(function (s) { return { id: s.id, start: s.start, end: s.end, text: s.text, isFM: false }; }), sourceLang.code);
+    show(sourceSegments.map(function (s) { var o = copySegment(s); o.isFM = false; return o; }), sourceLang.code);
     hint.textContent = "Showing the original " + sourceLang.name + " subtitles.";
     return;
   }
@@ -1688,7 +1288,7 @@ function handleTranslateToTarget() {
       segments: sourceSegments, fromLanguage: sourceLang.name, toLanguage: lang.name, toCode: lang.code,
       onProgress: function (m) { hint.textContent = m; } },
     function (translations) {
-      show(sourceSegments.map(function (s, i) { return { id: s.id, start: s.start, end: s.end, text: translations[i], isFM: false }; }), lang.code);
+      show(sourceSegments.map(function (s, i) { return { id: s.id, start: s.start, end: s.end, text: translations[i], isFM: false, speaker: s.speaker || "" }; }), lang.code);
       hint.textContent = "Translated " + translations.length + " segments to " + lang.name + ". Set a caption font that supports " + lang.name + " in Window > Captions.";
       btn.disabled = false; btn.textContent = origLabel;
     },
@@ -1717,6 +1317,7 @@ function showApply(msg, isError) {
 }
 
 async function handleApply() {
+  if (HOST.isResolve) { await handleAddStyledCaptions({ plain: true }); return; }
   try {
     if (!currentSegments.length) { showApply("Nothing to apply yet.", true); return; }
     var srtName = srtFileName();
@@ -1731,6 +1332,18 @@ async function handleApply() {
     var warn = built.warnings.length ? (" (auto-fixed " + built.warnings.length + " timing issue" + (built.warnings.length === 1 ? "" : "s") + ")") : "";
     setGenerateStage("applied");
     showApply("Caption track added with " + built.count + " cues" + warn + ". Set the caption font " + (HOST.isResolve ? "in the Inspector with the subtitle track selected" : "in Window > Captions") + " (" + (currentSubtitleLang === "si" ? "use a Sinhala Unicode font like Noto Sans Sinhala" : "use a font that supports " + subtitleLangByCode(currentSubtitleLang).name) + ").", false);
+  } catch (err) { showApply("Error: " + err.message, true); }
+}
+
+async function handleSrtToMediaPool() {
+  try {
+    if (!currentSegments.length) { showApply("Nothing to apply yet.", true); return; }
+    var srtName = srtFileName();
+    var srtPath = path.join(os.tmpdir(), srtName);
+    var built = writeSrt(srtPath);
+    var r = await callJsx("ppCreateCaptionTrack('" + esc(srtPath) + "','" + esc(srtName) + "')");
+    if (!r.ok) { showApply(r.error || "Couldn't add the SRT to the Media Pool.", true); return; }
+    showApply(built.count + " subtitles are in the Media Pool, bin “Upasirasi”, as “" + srtName.replace(/\.srt$/i, "") + "”. Resolve's scripting can't place a subtitle file at the right time, so drag it onto the subtitle track and drop it at the very start of the timeline. Lines where two people talk at once are shown together with a dash for each.", false);
   } catch (err) { showApply("Error: " + err.message, true); }
 }
 
@@ -2075,7 +1688,8 @@ async function handleAddAnimatedSubtitles() {
   if (_capSource === "styled") { await handleAddStyledCaptions(); return; }
   if (selectedAnimIndex === null || !animTemplates[selectedAnimIndex]) { animShowError("Pick an animation from the gallery first."); return; }
   var template = animTemplates[selectedAnimIndex];
-  var vTrack = parseInt($("animTrack").value, 10) || 0;
+  var vTrack = _pickedTrack();
+  if (vTrack < 0) { try { vTrack = await _newVideoTrack(); } catch (e) { animShowError(e.message); return; } }
   var btn = $("addAnimBtn");
 
   var style = currentTextStyle();
@@ -2269,6 +1883,7 @@ function updateEngineHint() {
     el.textContent = "Uses your Gemini API key. Best quality, works for many languages.";
   }
   var more = $("moreOptions"); if (more) more.style.display = currentEngine === "gemini" ? "" : "none";
+  var mr = $("sttModelRow"); if (mr) { mr.style.display = currentEngine === "gemini" ? "" : "none"; $("sttModelHint").style.display = mr.style.display; }
 }
 
 var _localPicked = "";
@@ -2345,7 +1960,7 @@ function refreshLocalAiCard() {
   $("localCancelBtn").style.display = busy ? "" : "none";
   $("localRevealBtn").style.display = st.installed ? "" : "none";
   $("localRemoveBtn").style.display = st.installed && !busy ? "" : "none";
-  try { refreshLocalGpuLine(); } catch (e) {}
+  try { refreshLocalGpuLine(); refreshLocalVtLine(); } catch (e) {}
   updateEngineHint();
   try { refreshSetupChecklist(); } catch (e) {}
 }
@@ -2808,7 +2423,7 @@ function initHook(uiPrefs) {
   });
   $("hookY").value = _hook.y; $("hookYVal").textContent = _hook.y + "% from top";
   $("hookY").addEventListener("input", function () { _hook.y = parseInt(this.value, 10); $("hookYVal").textContent = _hook.y + "% from top"; _saveHook(); });
-  $("hookOpenEditor").addEventListener("click", function () { showPage("editor"); });
+  $("hookOpenEditor").addEventListener("click", function () { showPage("review"); });
   document.querySelectorAll("#animTabs .seg-btn").forEach(function (b) {
     b.addEventListener("click", function () {
       _animTab = b.getAttribute("data-atab");
@@ -2922,6 +2537,60 @@ function renderCapGallery() {
 }
 
 var _capAnim = null, _capOff = null;
+var _capFrame = { img: null, w: 0, h: 0, tried: false, busy: false };
+
+function _capSizeHero() {
+  var cv = $("capHero"); if (!cv) return;
+  var w = _capFrame.w || 1920, h = _capFrame.h || 1080;
+  cv.width = 640; cv.height = Math.round(640 * h / w);
+  cv.style.aspectRatio = w + " / " + h;
+  cv.style.maxWidth = h > w ? Math.round(360 * w / h) + "px" : "";
+  cv.style.margin = h > w ? "0 auto" : "";
+}
+
+async function _capGrabFrame(force) {
+  if (_capFrame.busy || (_capFrame.tried && !force)) return;
+  _capFrame.busy = true; _capFrame.tried = true;
+  var btn = $("capFrameBtn"); if (btn) btn.disabled = true;
+  var note = "";
+  try {
+    var f = path.join(os.tmpdir(), "upasirasi_frame_" + Date.now() + ".png");
+    var r = await callJsx("ppGrabFrame('" + esc(f) + "')");
+    if (r && r.ok) {
+      var got = null, last = -1;
+      for (var i = 0; i < 40 && !got; i++) {
+        var hit = [f, f + ".png"].filter(function (x) { return fs.existsSync(x); })[0];
+        if (hit) { var sz = fs.statSync(hit).size; if (sz > 0 && sz === last) got = hit; last = sz; }
+        if (!got) await new Promise(function (res) { setTimeout(res, 120); });
+      }
+      if (got) {
+        var data = fs.readFileSync(got);
+        try { fs.unlinkSync(got); } catch (e) {}
+        var img = new Image();
+        await new Promise(function (res) { img.onload = res; img.onerror = res; img.src = "data:image/png;base64," + data.toString("base64"); });
+        if (img.naturalWidth) { _capFrame.img = img; _capFrame.w = r.w || img.naturalWidth; _capFrame.h = r.h || img.naturalHeight; _capSizeHero(); }
+        else note = "The frame couldn't be read.";
+      } else note = "The frame didn't arrive in time.";
+    } else note = (r && r.error) || "";
+  } catch (e) { note = String(e && e.message || e); }
+  _capFrame.busy = false;
+  if (btn) { btn.disabled = false; btn.title = note ? "Last try: " + note : "Show the frame under the playhead behind the preview"; }
+  _capPlayPreview();
+}
+
+function _capLivePlan(tpl, mixTpls, mixPick) {
+  if (!currentSegments.length || _animTab === "hook" || typeof csChunks !== "function") return null;
+  var chunks = csChunks(currentSegments, tpl).filter(function (c) { return !c.hook; });
+  if (!chunks.length) return null;
+  chunks.forEach(function (c, ci) { c.tpl = mixTpls[mixPick(ci)] || tpl; });
+  var w0 = Math.max(0, chunks[0].start - 0.3);
+  var last = chunks.reduce(function (m, c) { return Math.max(m, c.end); }, 0);
+  var w1 = Math.min(last + 0.4, w0 + 10);
+  chunks = chunks.filter(function (c) { return c.start < w1; });
+  chunks.forEach(function (c) { c.keys = currentMotion(c.end - c.start, _capWordByWord); });
+  return { chunks: chunks, w0: w0, span: w1 - w0, order: csSpeakerOrder(currentSegments) };
+}
+
 function _capPlayPreview() {
   if (_capAnim) { cancelAnimationFrame(_capAnim); _capAnim = null; }
   var cv = $("capHero");
@@ -2940,14 +2609,40 @@ function _capPlayPreview() {
   var ctx = cv.getContext("2d"), cw = cv.width, ch = cv.height;
   var at = function (k, t, d) { return keys && keys[k] ? _csValueAt(keys[k], t) : d; };
   var t0 = performance.now();
+  if (_capFrame.w) { opt.W = _capFrame.w; opt.H = _capFrame.h; }
+  var bgo = { bgOnly: true, bgImage: _capFrame.img || null };
+  var live = _capLivePlan(tpl, mixTpls, mixPick), timeEl = $("capHeroTime"), lastLbl = "";
+  var label = function (s) { if (timeEl && s !== lastLbl) { timeEl.textContent = s; lastLbl = s; } };
+  if (!live) label(_animTab === "hook" ? "Hook preview" : "Sample text. Your own lines play here once you have subtitles.");
   (function frame() {
     if (!cv.isConnected) { _capAnim = null; return; }
     if (cv.offsetParent) {
       var el = (performance.now() - t0) / 1000, t = el % cycle;
       var ct = mixTpls[mixPick(Math.floor(el / cycle))] || tpl;
       try {
-        csRenderPreview(cv, ct, { bgOnly: true });
-        if (_animTab === "hook" && typeof csDrawHook === "function") {
+        csRenderPreview(cv, ct, bgo);
+        if (live) {
+          var lt = live.w0 + el % (live.span + 0.6), shown = [];
+          live.chunks.forEach(function (c) {
+            if (lt < c.start || lt >= c.end) return;
+            var lo = {}; for (var lk in opt) lo[lk] = opt[lk];
+            lo.speakerOrder = live.order;
+            lo.wordReveal = _capWordByWord ? fx : null;
+            csDrawChunkAt(_capOff, c.tpl, c, lt, lo);
+            var ct0 = lt - c.start, ak = function (k, d) { return c.keys && c.keys[k] ? _csValueAt(c.keys[k], ct0) : d; };
+            var lpos = ak("position", [0, 0]), lsc = ak("scale", 100);
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, Math.min(1, ak("opacity", 100) / 100));
+            ctx.translate(cw / 2 + lpos[0] * cw, ch / 2 + lpos[1] * ch);
+            ctx.rotate(ak("rotation", 0) * Math.PI / 180);
+            ctx.scale(lsc / 100, lsc / 100);
+            ctx.drawImage(_capOff, -cw / 2, -ch / 2);
+            ctx.restore();
+            if (c.speaker && live.order.length > 1) shown.push("Voice " + (live.order.indexOf(c.speaker) + 1));
+          });
+          label("Your lines  " + fmtTime(lt) + (shown.length ? "  " + shown.join(", ") : ""));
+        }
+        else if (_animTab === "hook" && typeof csDrawHook === "function") {
           var hd = 3, ht = el % (hd + 0.6);
           if (ht < hd) {
             var hk = _hookMotion(hd), hat = function (k, d) { return hk && hk[k] ? _csValueAt(hk[k], ht) : d; };
@@ -3060,16 +2755,121 @@ var _trackUserPicked = false;
 function _setTrack(i) {
   var sel = $("animTrack");
   sel.innerHTML = "";
-  var o = document.createElement("option"); o.value = String(i); o.textContent = "V" + (i + 1); sel.appendChild(o);
+  var o = document.createElement("option"); o.value = String(i); o.textContent = i < 0 ? "new track" : "V" + (i + 1); sel.appendChild(o);
   sel.value = String(i);
-  $("trackBtnLabel").textContent = "V" + (i + 1);
   renderTrackList();
+  _trackBtnLabel();
   updatePlaceSummary();
 }
+var _voiceTracks = {};
+
+function _trackName(t) { return t < 0 ? "new track" : "V" + (t + 1); }
+
+function _trackPlan() {
+  var voices = typeof csSpeakerOrder === "function" ? csSpeakerOrder(currentSegments) : [];
+  if (voices.length < 2) {
+    var one = voices[0] || "", pk = {};
+    pk[one] = _pickedTrack();
+    return { voices: [one], pick: pk };
+  }
+  var pick = {};
+  voices.forEach(function (v) {
+    var t = _voiceTracks[v];
+    pick[v] = typeof t === "number" && t >= 0 && _videoTracks.some(function (x) { return x.index === t; }) ? t : -1;
+  });
+  return { voices: voices, pick: pick };
+}
+
+function _voicesOverlap(a, b) {
+  var sa = currentSegments.filter(function (s) { return (s.speaker || "") === a; });
+  var sb = currentSegments.filter(function (s) { return (s.speaker || "") === b; });
+  return sa.some(function (x) { return sb.some(function (y) { return x.start < y.end - 0.001 && y.start < x.end - 0.001; }); });
+}
+
+function _trackPlanClashes(plan) {
+  var out = [];
+  plan.voices.forEach(function (a, i) {
+    plan.voices.slice(i + 1).forEach(function (b) {
+      if (plan.pick[a] >= 0 && plan.pick[a] === plan.pick[b] && _voicesOverlap(a, b)) out.push([a, b, plan.pick[a]]);
+    });
+  });
+  return out;
+}
+
+function _trackBtnLabel() {
+  var plan = _trackPlan(), el = $("trackBtnLabel");
+  if (!el) return;
+  if (plan.voices.length < 2) { el.textContent = _trackName(plan.pick[plan.voices[0]]); return; }
+  var names = [];
+  plan.voices.forEach(function (v) { var n = _trackName(plan.pick[v]); if (names.indexOf(n) < 0 || n === "new track") names.push(n); });
+  var fresh = names.filter(function (n) { return n === "new track"; }).length;
+  var old = names.filter(function (n) { return n !== "new track"; });
+  el.textContent = old.concat(fresh ? [fresh === 1 ? "1 new track" : fresh + " new tracks"] : []).join(", ");
+}
+
+function renderVoiceTracks() {
+  var box = $("voiceTrackRows"), list = $("trackList");
+  if (!box || !list) return;
+  var plan = _trackPlan(), multi = plan.voices.length > 1;
+  box.style.display = multi ? "" : "none";
+  list.style.display = multi ? "none" : "";
+  $("trackPopHint").textContent = multi
+    ? "Each voice goes on its own track. New track is the default, so captions never land on your clips. Two voices can share a track only if they never talk at the same time."
+    : "New track is the default: captions never land on your clips. Pick an existing track only if you want them there.";
+  $("trackPopLabel").textContent = multi ? "Video track per voice" : "Video track";
+  box.innerHTML = "";
+  if (!multi) { _trackBtnLabel(); updatePlaceSummary(); return; }
+  var clashes = _trackPlanClashes(plan);
+  plan.voices.forEach(function (v, k) {
+    var row = document.createElement("div");
+    row.className = "voice-row";
+    var chip = document.createElement("span"); chip.className = "rv-chip";
+    chip.style.background = csSpeakerColor(plan.voices, v, "#000000") || "#E6E6E6";
+    var nm = document.createElement("span"); nm.className = "voice-row-name"; nm.textContent = "Voice " + (k + 1);
+    var n = currentSegments.filter(function (s) { return (s.speaker || "") === v; }).length;
+    var cnt = document.createElement("span"); cnt.className = "voice-row-n"; cnt.textContent = n + " line" + (n === 1 ? "" : "s");
+    var wrap = document.createElement("div"); wrap.className = "select-wrap voice-row-pick";
+    var sel = document.createElement("select"); sel.className = "input"; sel.setAttribute("aria-label", "Track for Voice " + (k + 1));
+    var o = document.createElement("option"); o.value = "-1"; o.textContent = "New track"; sel.appendChild(o);
+    _videoTracks.forEach(function (t) {
+      var op = document.createElement("option"); op.value = String(t.index);
+      op.textContent = "V" + (t.index + 1) + "  " + (t.clips ? t.clips + " clip" + (t.clips === 1 ? "" : "s") : "empty");
+      sel.appendChild(op);
+    });
+    sel.value = String(plan.pick[v]);
+    sel.addEventListener("change", function () { _voiceTracks[v] = parseInt(this.value, 10); renderVoiceTracks(); });
+    wrap.appendChild(sel);
+    wrap.insertAdjacentHTML("beforeend", '<svg class="i"><use href="#i-chevron-down"/></svg>');
+    row.appendChild(chip); row.appendChild(nm); row.appendChild(cnt); row.appendChild(wrap);
+    var mine = clashes.filter(function (c) { return c[0] === v || c[1] === v; });
+    if (mine.length) {
+      var w = document.createElement("p"); w.className = "voice-row-warn";
+      var other = mine[0][0] === v ? mine[0][1] : mine[0][0];
+      w.textContent = "Talks at the same time as Voice " + (plan.voices.indexOf(other) + 1) + " on " + _trackName(mine[0][2]) + ". Give one of them another track.";
+      row.appendChild(w);
+    }
+    box.appendChild(row);
+  });
+  if (!_videoTracks.length) {
+    var p = document.createElement("p"); p.className = "hint";
+    p.textContent = "Open a timeline, then press refresh to pick existing tracks.";
+    box.appendChild(p);
+  }
+  _trackBtnLabel();
+  updatePlaceSummary();
+}
+
 function renderTrackList() {
   var list = $("trackList"); if (!list) return;
+  try { renderVoiceTracks(); } catch (e) {}
   list.innerHTML = "";
-  var cur = parseInt($("animTrack").value, 10) || 0;
+  var cur = _pickedTrack();
+  var nb = document.createElement("button");
+  nb.type = "button";
+  nb.className = "track-item" + (cur < 0 ? " is-on" : "");
+  nb.innerHTML = "<b>New track</b><span>added above the others, one more per extra voice</span>";
+  nb.addEventListener("click", function () { _trackUserPicked = false; _setTrack(-1); });
+  list.appendChild(nb);
   if (!_videoTracks.length) {
     var p = document.createElement("p"); p.className = "hint";
     p.textContent = "Open a sequence in Premiere, then press refresh.";
@@ -3084,16 +2884,21 @@ function renderTrackList() {
     list.appendChild(b);
   });
 }
+function _pickedTrack() {
+  var v = parseInt($("animTrack").value, 10);
+  return isFinite(v) ? v : -1;
+}
 async function refreshVideoTracks(autoPick) {
   var r = await callJsx("ppListVideoTracks()");
   _videoTracks = r && r.ok ? r.tracks : [];
-  var cur = parseInt($("animTrack").value, 10);
-  if (_videoTracks.length && (autoPick && !_trackUserPicked || !(cur < _videoTracks.length))) {
-    var empty = _videoTracks.filter(function (t) { return t.index > 0 && !t.clips; })[0] ||
-                _videoTracks.filter(function (t) { return !t.clips; })[0];
-    cur = empty ? empty.index : _videoTracks.length - 1;
-  }
-  _setTrack(isFinite(cur) && cur >= 0 ? cur : 1);
+  var cur = _pickedTrack();
+  if (!_trackUserPicked || cur >= _videoTracks.length) cur = -1;
+  _setTrack(cur);
+}
+async function _newVideoTrack() {
+  var add = await callJsx("ppAddVideoTrack()");
+  if (!add.ok) throw new Error("Couldn't add a video track for the captions (" + (add.error || "unknown error") + "). Add one yourself, refresh the track list and pick it.");
+  return add.index;
 }
 function openTrackPop() {
   if (_currentPage !== "place") showPage("place");
@@ -3106,7 +2911,7 @@ function initAnimLayout() {
     b.addEventListener("click", function () { selectAnimTab(b.getAttribute("data-atab")); });
   });
   $("trackRefreshBtn").addEventListener("click", function () { refreshVideoTracks(false); });
-  _setTrack(1);
+  _setTrack(-1);
 }
 
 function initCaptionStyles(uiPrefs) {
@@ -3141,6 +2946,7 @@ function initCaptionStyles(uiPrefs) {
   $("wordByWordToggle").checked = _capWordByWord;
   $("wordByWordToggle").addEventListener("change", function () { _capWordByWord = this.checked; saveUiPrefs({ wordByWord: _capWordByWord }); renderCapGallery(); });
   $("motionGallery").addEventListener("click", function () { setTimeout(_capPlayPreview, 0); });
+  $("capFrameBtn").addEventListener("click", function () { _capGrabFrame(true); });
   $("capResetColors").addEventListener("click", function () { delete _capOpts.color; delete _capOpts.accent; _syncCapControls(); save(); });
   var ts = $("panelTextStyle");
   if (ts) { ts.addEventListener("change", capRedrawSoon); ts.addEventListener("click", capRedrawSoon); }
@@ -3159,23 +2965,49 @@ function _capOutDir(projectPath, jobId) {
   return path.join(base, "Upasirasi Captions", jobId);
 }
 
-async function handleAddStyledCaptions() {
-  var vTrack = parseInt($("animTrack").value, 10) || 0;
+async function handleAddStyledCaptions(opts) {
+  opts = opts || {};
+  var plain = !!opts.plain;
+  var plan = _trackPlan();
+  var vTrack = plan.pick[plan.voices[0]];
   var btn = $("addAnimBtn");
-  var tpl = _capTpl();
-  tpl.chunk = $("animWordSplitToggle").checked ? Math.max(1, parseInt($("animWordsPerClip").value, 10) || tpl.chunk || 4) : 0;
+  var tpl = plain ? JSON.parse(JSON.stringify(CS_PLAIN_TEMPLATE)) : _capTpl();
+  if (!plain) tpl.chunk = $("animWordSplitToggle").checked ? Math.max(1, parseInt($("animWordsPerClip").value, 10) || tpl.chunk || 4) : 0;
+  if (!currentSegments.length) { animShowError("Transcribe something first. No segments to place."); return; }
 
   var info = await callJsx("ppGetFrameInfo()");
   if (!info.ok) { animShowError(info.error || "Open a sequence first."); return; }
-  var segs = currentSegments.map(function (s) { return { start: s.start, end: s.end, text: s.uniText != null ? s.uniText : s.text, hook: !!s.hook }; });
+  var segs = currentSegments.map(function (s) {
+    var o = { start: s.start, end: s.end, text: s.uniText != null ? s.uniText : s.text, hook: !plain && !!s.hook, speaker: s.speaker || "" };
+    if (s.words && s.words.length) o.words = s.words;
+    return o;
+  });
   var hookCount = segs.filter(function (s) { return s.hook; }).length;
-  var first = segs[0].start, last = segs[segs.length - 1].end;
-  var busy = await callJsx("ppCaptionTrackBusy(" + vTrack + "," + first + "," + last + ")");
-  if (!busy.ok) { animShowError(busy.error); return; }
-  if (busy.busy > 0) {
-    animShowError("V" + (vTrack + 1) + " already has " + busy.busy + " clip" + (busy.busy === 1 ? "" : "s") + " where the captions go. Pick an empty track under Video track (or add one with Sequence > Add Tracks), so nothing of yours is covered.");
-    refreshVideoTracks(false); openTrackPop();
+  var multi = plan.voices.length > 1;
+  var vName = function (v) { return "Voice " + (plan.voices.indexOf(v) + 1); };
+  var clash = _trackPlanClashes(plan)[0];
+  if (clash) {
+    animShowError(vName(clash[0]) + " and " + vName(clash[1]) + " talk at the same time, so they can't share " + _trackName(clash[2]) + ". Give one of them another track under Video track per voice.");
+    openTrackPop();
     return;
+  }
+  var used = {};
+  plan.voices.forEach(function (v) {
+    var t = plan.pick[v]; if (t < 0) return;
+    var mine = segs.filter(function (s) { return !multi || (s.hook || plan.voices.indexOf(s.speaker) < 0 ? v === plan.voices[0] : s.speaker === v); });
+    if (!mine.length) return;
+    var u = used[t] || (used[t] = { a: Infinity, b: -Infinity, who: [] });
+    mine.forEach(function (s) { u.a = Math.min(u.a, s.start); u.b = Math.max(u.b, s.end); });
+    u.who.push(v);
+  });
+  for (var ut in used) {
+    var busy = await callJsx("ppCaptionTrackBusy(" + ut + "," + used[ut].a + "," + used[ut].b + ")");
+    if (!busy.ok) { animShowError(busy.error); return; }
+    if (busy.busy > 0) {
+      animShowError("V" + (+ut + 1) + " already has " + busy.busy + " clip" + (busy.busy === 1 ? "" : "s") + " where " + (multi ? used[ut].who.map(vName).join(" and ") + "'s" : "the") + " captions go. Pick New track" + (multi ? " for " + (used[ut].who.length > 1 ? "them" : vName(used[ut].who[0])) : "") + ", or an empty track, so nothing of yours is covered.");
+      refreshVideoTracks(false); openTrackPop();
+      return;
+    }
   }
 
   var run = _animBegin();
@@ -3189,21 +3021,21 @@ async function handleAddStyledCaptions() {
   var jobId = Date.now().toString(36);
   var outDir = _capOutDir(info.projectPath, jobId);
   var fo = _capFontOpt();
-  var motionOn = animAnyOn();
+  var motionOn = plain ? false : animAnyOn();
   var fps = info.fps > 0 ? info.fps : 30;
   var placed = 0, total = 0;
   var q = function (t) { return Math.round(t * fps) / fps; };
-  var mixIds = _capMixIds(), mixPick = _capMixPicker(mixIds), mixTpls = {};
+  var mixIds = plain ? [] : _capMixIds(), mixPick = _capMixPicker(mixIds), mixTpls = {};
   mixIds.forEach(function (id) { var t = _capTplFor(id); t.chunk = tpl.chunk; mixTpls[id] = t; });
   var mixFor = mixIds.length > 1 ? function (ci) { return mixTpls[mixPick(ci)]; } : null;
   try {
     var items = await new Promise(function (resolve, reject) {
       csRenderJob({
         segments: segs, tpl: tpl, W: info.w, H: info.h, outDir: outDir, prefix: "SS_" + jobId,
-        colors: _capColors(), scale: (_capOpts.scale || 100) / 100, siFonts: fo.siFonts, siLegacy: fo.siLegacy, enFamily: fo.enFamily, siKwFonts: fo.siKwFonts, siKwLegacy: fo.siKwLegacy,
-        tplFor: mixFor,
+        colors: plain ? {} : _capColors(), scale: plain ? 1 : (_capOpts.scale || 100) / 100, siFonts: fo.siFonts, siLegacy: fo.siLegacy, enFamily: fo.enFamily, siKwFonts: fo.siKwFonts, siKwLegacy: fo.siKwLegacy,
+        tplFor: mixFor, speakerOrder: csSpeakerOrder(segs),
         hookTpl: _hookTpl(), hookY: _hook.y / 100, hookMotionFor: _hookMotion, hookAnim: _hook.anim || "build",
-        fps: fps, wordReveal: _capWordByWord ? csRevealFx(_motionId) : null,
+        fps: fps, wordReveal: !plain && _capWordByWord ? csRevealFx(_motionId) : null,
         motionFor: motionOn ? function (d) { return currentMotion(d, _capWordByWord); } : null,
         isCancelled: function () { return run.cancel; },
         onProgress: function (d, n) { if (!run.cancel) label.textContent = "Drawing captions… " + d + " / " + n; }
@@ -3213,7 +3045,7 @@ async function handleAddStyledCaptions() {
     items.forEach(function (it) {
       var s = q(it.start), e = q(it.end);
       if (e - s < 0.5 / fps) return;
-      placeList.push({ name: path.basename(it.path), path: it.path, start: s, end: e, motion: it.motion });
+      placeList.push({ name: path.basename(it.path), path: it.path, start: s, end: e, motion: it.motion, speaker: it.speaker || "", hook: !!it.hook });
     });
     if (!placeList.length) throw new Error("No captions to place.");
     total = placeList.length;
@@ -3225,19 +3057,47 @@ async function handleAddStyledCaptions() {
     if (!imp.ok) throw new Error(imp.error || "Import failed.");
 
     var failed = [], motionWarn = "";
-    for (var i = 0; i < placeList.length; i += 20) {
-      if (run.cancel) throw { stopped: true };
-      label.textContent = "Placing captions on V" + (vTrack + 1) + "… " + Math.min(i + 20, placeList.length) + " / " + placeList.length;
-      var batch = placeList.slice(i, i + 20).map(function (p) { return { name: p.name, start: p.start, end: p.end, motion: p.motion }; });
-      var r = await callJsx("ppCaptionPlace('" + esc(JSON.stringify({ binName: binName, vTrack: vTrack, motionOn: motionOn || hookCount > 0, items: batch })) + "')");
-      if (!r.ok && !r.placed) throw new Error(r.error || (r.failed && r.failed[0]) || "Couldn't place the captions.");
-      placed += r.placed || 0;
-      failed = failed.concat(r.failed || []);
-      if (r.motionWarn && !motionWarn) motionWarn = r.motionWarn;
+    var groups = plan.voices.map(function (v) {
+      var its = placeList.filter(function (p) {
+        var key = !multi || p.hook || plan.voices.indexOf(p.speaker) < 0 ? plan.voices[0] : p.speaker;
+        return key === v;
+      }).sort(function (a, b) { return a.start - b.start; });
+      var ends = [];
+      its.forEach(function (p) { var l = 0; while (l < ends.length && ends[l] > p.start + 1e-4) l++; ends[l] = p.end; p.sub = l; });
+      return { voice: v, items: its, subs: Math.max(1, ends.length), track: plan.pick[v], tracks: [], fresh: 0 };
+    }).filter(function (g) { return g.items.length; });
+    for (var gi = 0; gi < groups.length; gi++) {
+      var g = groups[gi];
+      for (var sb = 0; sb < g.subs; sb++) {
+        if (sb === 0 && g.track >= 0) g.tracks.push(g.track);
+        else { label.textContent = "Adding a video track…"; g.tracks.push(await _newVideoTrack()); g.fresh++; }
+      }
+    }
+    var laneTracks = [];
+    groups.forEach(function (g) { g.tracks.forEach(function (t) { if (laneTracks.indexOf(t) < 0) laneTracks.push(t); }); });
+    vTrack = laneTracks[0];
+    for (var gj = 0; gj < groups.length; gj++) for (var ln = 0; ln < groups[gj].subs; ln++) {
+      var laneItems = groups[gj].items.filter(function (p) { return p.sub === ln; });
+      var tr = groups[gj].tracks[ln];
+      for (var i = 0; i < laneItems.length; i += 20) {
+        if (run.cancel) throw { stopped: true };
+        label.textContent = "Placing " + (multi ? vName(groups[gj].voice) + " " : "") + "captions on V" + (tr + 1) + "… " + (placed + Math.min(i + 20, laneItems.length)) + " / " + placeList.length;
+        var batch = laneItems.slice(i, i + 20).map(function (p) { return { name: p.name, start: p.start, end: p.end, motion: p.motion }; });
+        var r = await callJsx("ppCaptionPlace('" + esc(JSON.stringify({ binName: binName, vTrack: tr, motionOn: motionOn || hookCount > 0, items: batch })) + "')");
+        if (!r.ok && !r.placed) throw new Error(r.error || (r.failed && r.failed[0]) || "Couldn't place the captions.");
+        placed += r.placed || 0;
+        failed = failed.concat(r.failed || []);
+        if (r.motionWarn && !motionWarn) motionWarn = r.motionWarn;
+      }
     }
     _animEnd();
-    var msg = "Placed " + placed + " caption clip" + (placed === 1 ? "" : "s") + " on V" + (vTrack + 1) + " in " + _capStyleLabel();
-    if (_capWordByWord) msg += ", word by word";
+    try { refreshVideoTracks(false); } catch (e) {}
+    var where = groups.map(function (g) {
+      return (multi ? vName(g.voice) + " on " : "") + g.tracks.map(function (t) { return "V" + (t + 1); }).join(" and ") + (g.fresh ? (g.fresh === g.tracks.length ? " (new)" : " (" + g.fresh + " new)") : "");
+    }).join(", ");
+    var msg = "Placed " + placed + " caption clip" + (placed === 1 ? "" : "s") + " in " + (plain ? "plain subtitles" : _capStyleLabel()) + ": " + where;
+    if (multi) msg += ". Each voice has its own colour";
+    if (!plain && _capWordByWord) msg += ", word by word";
     if (motionOn) msg += ", " + animComboName();
     msg += motionWarn ? ". Some keyframes couldn't be added (" + motionWarn + ")." : ".";
     if (failed.length) msg += " " + failed.length + " couldn't be placed (" + failed[0] + ").";
@@ -3649,10 +3509,9 @@ var IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");
 
 function applyPlatformShortcuts() {
   var undo = IS_MAC ? "Cmd+Z" : "Ctrl+Z", redo = IS_MAC ? "Cmd+Shift+Z" : "Ctrl+Y";
-  var u = $("editorUndoBtn"), r = $("editorRedoBtn"), h = $("editorKeyHint");
+  var u = $("rvUndo"), r = $("rvRedo");
   if (u) u.title = "Undo (" + undo + ")";
   if (r) r.title = "Redo (" + redo + ")";
-  if (h) h.textContent = "Drag a block to move it, drag an edge to trim. Space: play/pause. " + undo + " / " + redo + ": undo / redo.";
 }
 
 function wireUpdateButtons() {
@@ -3682,9 +3541,8 @@ document.addEventListener("DOMContentLoaded", function () {
   $("setInBtn").addEventListener("click", handleSetInPoint);
   $("setOutBtn").addEventListener("click", handleSetOutPoint);
 
-  $("openEditorFromSegBtn").addEventListener("click", function () {
-    showPage("editor");
-  });
+  try { initReview(); } catch (e) { console.error("review:", e); }
+  try { reviewOfferRestore(); } catch (e) {}
 
   var saved = loadApiKey();
   if (saved) { $("apiKey").value = saved; $("keyStatus").textContent = "Key loaded from this machine."; }
@@ -3745,7 +3603,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
   sttModelMode = uiPrefs.sttModelMode === "manual" ? "manual" : "auto";
   ttsModelMode = uiPrefs.ttsModelMode === "manual" ? "manual" : "auto";
-  initModelModeTabs("sttModel", function () { return sttModelMode; }, function (m) { sttModelMode = m; saveUiPrefs({ sttModelMode: m }); }, function () { refreshSttModelList(); });
+  $("sttModelPick").addEventListener("change", function () {
+    var v = this.value;
+    sttModelMode = v === "auto" ? "auto" : "manual";
+    if (v !== "auto") selectedSttModel = v;
+    saveUiPrefs({ sttModelMode: sttModelMode, sttModel: v === "auto" ? (selectedSttModel || "") : v });
+    refreshSttModelList();
+  });
   initModelModeTabs("ttsModel", function () { return ttsModelMode; }, function (m) { ttsModelMode = m; saveUiPrefs({ ttsModelMode: m }); }, function () { refreshTtsModelList(); });
 
   $("saveKeyBtn").addEventListener("click", function () {
@@ -3773,12 +3637,13 @@ document.addEventListener("DOMContentLoaded", function () {
   refreshPresetState();
 
   $("refreshTracksBtn").addEventListener("click", refreshAudioTracks);
-  $("refreshSttModelsBtn").addEventListener("click", refreshSttModelList);
+  $("refreshSttModelsBtn").addEventListener("click", function () { try { _modelCache = null; } catch (e) {} refreshSttModelList(); });
   $("generateBtn").addEventListener("click", handleGenerate);
   $("importSrtBtn").addEventListener("click", function () { handleImportSrt(false); });
   $("animImportSrtBtn").addEventListener("click", function () { handleImportSrt(true); });
   $("resetBtn").addEventListener("click", handleReset);
   $("applyBtn").addEventListener("click", handleApply);
+  $("srtPoolBtn").addEventListener("click", handleSrtToMediaPool);
   $("exportSrtBtn").addEventListener("click", handleExportSrt);
   $("convertAllFmBtn").addEventListener("click", handleConvertAllFm);
   $("revertAllUniBtn").addEventListener("click", handleRevertAllUni);
@@ -3798,34 +3663,10 @@ document.addEventListener("DOMContentLoaded", function () {
   $("refreshAnimBtn").addEventListener("click", refreshAnimationLibrary);
   $("addAnimBtn").addEventListener("click", function () { if (_animRun) _animStopClicked(); else handleAddAnimatedSubtitles(); });
   $("genAgainBtn").addEventListener("click", function () { clearNotices(); showPage("generate"); });
-  $("nextEditorBtn").addEventListener("click", function () { $("openEditorFromSegBtn").click(); });
   $("animWordSplitToggle").addEventListener("change", updateAnimWordSplitUI);
   $("animWordsPerClip").addEventListener("input", updateAnimWordSplitUI);
   $("animWordsPerClip").addEventListener("change", updateAnimWordSplitUI);
   updateAnimWordSplitUI();
-
-  $("editorPlayBtn").addEventListener("click", handleEditorPlayPause);
-  $("editorUndoBtn").addEventListener("click", handleEditorUndo);
-  $("editorRedoBtn").addEventListener("click", handleEditorRedo);
-  $("editorReplaceAllBtn").addEventListener("click", handleEditorReplaceAll);
-  $("editorApplyBtn").addEventListener("click", handleEditorApply);
-  $("editorRestoreBtn").addEventListener("click", handleEditorRestoreDraft);
-  $("editorDiscardDraftBtn").addEventListener("click", handleEditorDiscardDraft);
-  $("editorWaveform").addEventListener("click", function (e) {
-    var rect = e.target.getBoundingClientRect();
-    var frac = (e.clientX - rect.left) / rect.width;
-    seekAudioTo(frac * (editorAudioDuration || 0));
-  });
-  var editorAudioEl = $("editorAudioEl");
-  editorAudioEl.addEventListener("timeupdate", function () { updatePlayheadVisual(editorAudioEl.currentTime); });
-  function setEditorPlayIcon(playing) {
-    $("editorPlayIconPlay").style.display = playing ? "none" : "";
-    $("editorPlayIconPause").style.display = playing ? "" : "none";
-  }
-  editorAudioEl.addEventListener("play", function () { setEditorPlayIcon(true); });
-  editorAudioEl.addEventListener("pause", function () { setEditorPlayIcon(false); });
-  document.addEventListener("keydown", editorKeydownHandler);
-  window.addEventListener("resize", function () { if ($("tab-editor").classList.contains("active")) { drawWaveform(); renderTimelineTrack(); } });
 
   $("repoLink").addEventListener("click", function (e) {
     e.preventDefault();

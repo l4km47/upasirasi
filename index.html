@@ -79,7 +79,6 @@
         <div class="menu-wrap">
           <button type="button" class="icon-btn" id="toolsMenuBtn" title="More tools" aria-label="More tools" aria-haspopup="true" aria-expanded="false"><svg class="i"><use href="#i-ellipsis"/></svg><span class="notif-dot" id="homeUpdateDot" style="display:none;"></span></button>
           <div class="menu" id="toolsMenu" role="menu">
-            <button type="button" class="menu-item" role="menuitem" data-tab="editor">Fine-tune timing</button>
             <button type="button" class="menu-item" role="menuitem" data-tab="voice">Text to speech</button>
             <button type="button" class="menu-item" role="menuitem" data-tab="converter">Font converter</button>
             <div class="menu-sep"></div>
@@ -210,6 +209,12 @@
             <button type="button" class="seg-btn" data-engine="local">Offline</button>
           </div>
           <p class="hint" id="engineHint">Uses your Gemini API key. Supports many languages.</p>
+          <div class="form-row form-row-btn" id="sttModelRow">
+            <label class="lbl" for="sttModelPick">Model</label>
+            <div class="select-wrap"><select id="sttModelPick" class="input"><option value="auto">Auto</option></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+            <button type="button" class="btn btn-ghost btn-icon" id="refreshSttModelsBtn" aria-label="Refresh models" title="Refresh models"><svg class="i"><use href="#i-refresh-cw"/></svg></button>
+          </div>
+          <p class="hint" id="sttModelHint"></p>
         </div>
 
         <div class="sec">
@@ -227,7 +232,7 @@
         </div>
 
       <details class="acc" id="moreOptions">
-        <summary>More options<span class="hint">cleanup &amp; AI model</span><svg class="i"><use href="#i-plus"/></svg></summary>
+        <summary>More options<span class="hint">cleanup</span><svg class="i"><use href="#i-plus"/></svg></summary>
         <div class="acc-body">
           <div class="row-between">
             <div class="row-text">
@@ -236,24 +241,18 @@
             </div>
             <input type="checkbox" class="switch" id="smartTranscribeToggle" checked />
           </div>
-          <div class="field">
-            <div class="flex items-center gap-2">
-              <span class="lbl">AI model</span>
-              <button type="button" class="btn btn-ghost btn-icon ml-auto" id="refreshSttModelsBtn" aria-label="Refresh list" title="Refresh list"><svg class="i"><use href="#i-refresh-cw"/></svg></button>
-            </div>
-            <div class="seg" id="sttModelModeTabs">
-              <button type="button" class="seg-btn is-on" data-mode="auto">Auto (recommended)</button>
-              <button type="button" class="seg-btn" data-mode="manual">Choose myself</button>
-            </div>
-            <div class="model-list" id="sttModelList">
-              <p class="hint">Add your Gemini API key in Settings to see the available models.</p>
-            </div>
-          </div>
         </div>
       </details>
       </section>
 
       <section class="tab-page" id="tab-review">
+        <div class="notice notice-info" id="rvRestore" style="display:none;">
+          <div class="notice-body"><div class="notice-msg" id="rvRestoreMsg">Your last edits can be restored.</div></div>
+          <div class="notice-actions">
+            <button type="button" id="rvRestoreBtn" class="btn btn-primary btn-sm">Restore</button>
+            <button type="button" id="rvDiscardBtn" class="btn btn-outline btn-sm">Discard</button>
+          </div>
+        </div>
         <div class="empty" id="reviewEmpty">
           <svg class="i i-xl"><use href="#i-file-text"/></svg>
           <div class="empty-title">No subtitles yet</div>
@@ -271,7 +270,6 @@
             <div class="menu-wrap">
               <button type="button" id="moreActionsMenu" class="icon-btn" aria-haspopup="true" aria-expanded="false" aria-label="More actions" title="More actions"><svg class="i"><use href="#i-ellipsis"/></svg></button>
               <div class="menu" id="moreMenu" role="menu">
-                <button type="button" class="menu-item" role="menuitem" id="openEditorFromSegBtn">Fine-tune timing</button>
                 <button type="button" class="menu-item" role="menuitem" id="translateTargetBtn" title="Translate into the language chosen under Transcribe">Translate to the chosen language</button>
                 <button type="button" class="menu-item" role="menuitem" id="convertAllFmBtn">Convert to FM font (Sinhala)</button>
                 <button type="button" class="menu-item" role="menuitem" id="revertAllUniBtn" style="display:none;">Back to Unicode</button>
@@ -293,9 +291,65 @@
 
           <p class="hint" id="convAllHint"></p>
           <p class="hint" id="translateHint"></p>
-          <div id="segmentList" class="segment-list"></div>
+          <div id="rvWorkspace" style="display:none;">
+            <div class="rv-toolbar">
+              <button type="button" id="rvPlay" class="btn btn-outline btn-icon btn-sm" title="Play or pause (Space)" aria-label="Play or pause"><svg class="i" id="rvPlayIcon"><use href="#i-play"/></svg><svg class="i" id="rvPauseIcon" style="display:none;"><use href="#i-pause"/></svg></button>
+              <span class="rv-time" id="rvTime">0:00 / 0:00</span>
+              <div class="seg" id="rvZoom">
+                <button type="button" class="seg-btn is-on" data-zoom="1">Fit</button>
+                <button type="button" class="seg-btn" data-zoom="2">2x</button>
+                <button type="button" class="seg-btn" data-zoom="4">4x</button>
+                <button type="button" class="seg-btn" data-zoom="8">8x</button>
+              </div>
+              <button type="button" id="rvUndo" class="btn btn-outline btn-icon btn-sm ml-auto" title="Undo" aria-label="Undo"><svg class="i"><use href="#i-undo-2"/></svg></button>
+              <button type="button" id="rvRedo" class="btn btn-outline btn-icon btn-sm" title="Redo" aria-label="Redo"><svg class="i"><use href="#i-redo-2"/></svg></button>
+              <span class="hint inline" id="rvSaved"></span>
+            </div>
+            <div class="rv-scroll" id="rvScroll">
+              <div class="rv-inner" id="rvInner">
+                <canvas id="rvWave" class="rv-wave" height="40"></canvas>
+                <div id="rvLanes"></div>
+                <div class="rv-playhead" id="rvPlayhead"></div>
+              </div>
+            </div>
+            <p class="hint" id="rvKeys"></p>
+            <div class="rv-sel" id="rvSel" style="display:none;">
+              <div class="rv-sel-head">
+                <button type="button" id="rvPrev" class="btn btn-ghost btn-icon btn-sm" title="Previous line" aria-label="Previous line"><svg class="i"><use href="#i-chevron-left"/></svg></button>
+                <span class="rv-sel-pos" id="rvSelPos">Line 1</span>
+                <button type="button" id="rvNext" class="btn btn-ghost btn-icon btn-sm" title="Next line" aria-label="Next line"><svg class="i rv-flip"><use href="#i-chevron-left"/></svg></button>
+                <button type="button" id="rvLinePlay" class="btn btn-outline btn-sm"><svg class="i"><use href="#i-play"/></svg>Play line</button>
+                <span class="rv-chip" id="rvVoiceChip"></span>
+                <div class="select-wrap rv-voice"><select id="rvVoice" class="input" aria-label="Voice"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+              </div>
+              <div class="rv-times">
+                <span class="lbl">Start</span>
+                <button type="button" class="btn btn-outline btn-xs" id="rvStartMinus" title="Earlier by 0.05 s">-</button>
+                <input type="number" step="0.05" min="0" class="input input-num" id="rvStart" aria-label="Start in seconds" />
+                <button type="button" class="btn btn-outline btn-xs" id="rvStartPlus" title="Later by 0.05 s">+</button>
+                <span class="lbl">End</span>
+                <button type="button" class="btn btn-outline btn-xs" id="rvEndMinus" title="Earlier by 0.05 s">-</button>
+                <input type="number" step="0.05" min="0" class="input input-num" id="rvEnd" aria-label="End in seconds" />
+                <button type="button" class="btn btn-outline btn-xs" id="rvEndPlus" title="Later by 0.05 s">+</button>
+              </div>
+              <textarea id="rvText" class="input rv-text" rows="2" aria-label="Line text"></textarea>
+              <div class="line-preview" id="rvBreak"></div>
+              <div class="rv-actions">
+                <button type="button" class="btn btn-outline btn-sm" id="rvSplit" title="Split this line where the text cursor is"><svg class="i"><use href="#i-scissors"/></svg>Split at cursor</button>
+                <button type="button" class="btn btn-outline btn-sm" id="rvMerge" title="Join with this voice's next line"><svg class="i"><use href="#i-merge"/></svg>Join next</button>
+                <label class="rv-hook"><input type="checkbox" id="rvHook" /> Hook</label>
+                <button type="button" class="btn btn-ghost btn-sm ml-auto" id="rvDelete"><svg class="i"><use href="#i-x"/></svg>Delete line</button>
+              </div>
+            </div>
+            <div class="toolrow">
+              <input id="rvFind" class="input" placeholder="Find" aria-label="Find" />
+              <input id="rvReplace" class="input" placeholder="Replace with" aria-label="Replace with" />
+              <button type="button" id="rvReplaceAll" class="btn btn-outline btn-sm">Replace all</button>
+              <span class="hint inline" id="rvFindHint"></span>
+            </div>
+            <audio id="rvAudio" preload="auto"></audio>
+          </div>
           <div class="toolrow">
-            <button type="button" class="btn btn-ghost btn-sm" id="nextEditorBtn"><svg class="i"><use href="#i-pencil"/></svg>Fine-tune timing</button>
             <button type="button" class="btn btn-ghost btn-sm ml-auto" id="genAgainBtn" style="display:none;">Transcribe again</button>
           </div>
         </div>
@@ -321,6 +375,10 @@
       <div class="anim-stage" id="animStage">
         <div id="capHeroWrap">
           <canvas id="capHero" width="640" height="360" aria-label="Live preview of the chosen style and animation"></canvas>
+          <div class="cap-hero-bar">
+            <span class="cap-hero-time" id="capHeroTime"></span>
+            <button type="button" id="capFrameBtn" class="btn btn-ghost btn-xs ml-auto" title="Show the frame under the playhead behind the preview">Use current frame</button>
+          </div>
           <p class="cap-hero-note" id="capNote"></p>
         </div>
         <div class="mogrt-stage" id="mogrtStage">
@@ -376,10 +434,10 @@
       </div>
 
       <div class="anim-pane flex flex-col gap-3" data-apane="hook" hidden>
-        <p class="hint">Tick <b>Hook</b> on subtitle lines in Fine-tune. Those lines are drawn in the hook style below instead of the caption style, at their own time.</p>
+        <p class="hint">Tick <b>Hook</b> on a line in Review. Those lines are drawn in the hook style below instead of the caption style, at their own time.</p>
         <div class="row-between">
           <span class="lbl" id="hookCount">No lines marked yet.</span>
-          <button type="button" class="btn btn-outline btn-sm" id="hookOpenEditor">Mark lines in Fine-tune</button>
+          <button type="button" class="btn btn-outline btn-sm" id="hookOpenEditor">Mark lines in Review</button>
         </div>
         <div class="hook-lines" id="hookLines"></div>
         <div class="cap-gallery" id="hookGallery"></div>
@@ -500,12 +558,13 @@
 
         <div class="sec" id="trackPop">
           <div class="sec-head">
-            <span class="sec-label">Video track</span>
+            <span class="sec-label" id="trackPopLabel">Video track</span>
             <button type="button" class="icon-btn ml-auto" id="trackRefreshBtn" aria-label="Refresh tracks" title="Refresh tracks"><svg class="i"><use href="#i-refresh-cw"/></svg></button>
           </div>
           <select id="animTrack" hidden aria-hidden="true"><option value="1">V2</option></select>
+          <div class="voice-rows" id="voiceTrackRows" style="display:none;"></div>
           <div class="track-list" id="trackList"></div>
-          <p class="hint" id="trackPopHint">Pick an empty track. To add one: Sequence &gt; Add Tracks, then refresh.</p>
+          <p class="hint" id="trackPopHint">New track is the default: captions never land on your clips. Pick an existing track only if you want them there.</p>
         </div>
 
         <div class="sec">
@@ -514,58 +573,6 @@
           <div class="kv"><span>Language</span><b id="sumLang">–</b></div>
           <div class="kv"><span>Goes to</span><b id="sumTarget">–</b></div>
         </div>
-      </section>
-
-      <section class="tab-page" id="tab-editor">
-      <p class="hint page-sub">Edit timing and text. Undock the panel for more room. Playback uses the transcribed audio only.</p>
-
-      <div class="notice notice-info editor-restore-banner" id="editorRestoreBanner" style="display:none;">
-        <div class="notice-body"><div class="notice-msg" id="editorRestoreMsg">A previous editing session was found.</div></div>
-        <div class="notice-actions">
-          <button type="button" id="editorRestoreBtn" class="btn btn-primary btn-sm">Restore</button>
-          <button type="button" id="editorDiscardDraftBtn" class="btn btn-outline btn-sm">Discard</button>
-        </div>
-      </div>
-
-      <div class="editor-empty" id="editorEmptyState">
-        <svg class="i i-xl"><use href="#i-pencil"/></svg>
-        <p class="display display-md">Nothing to edit yet</p>
-        <p class="hint mb-2">No subtitles to edit.</p>
-        <button type="button" id="editorGoGenerateBtn" class="btn btn-primary btn-sm" data-tab="generate">Create subtitles</button>
-      </div>
-
-      <div id="editorWorkspace" style="display:none;">
-        <div class="editor-toolbar">
-          <button type="button" id="editorPlayBtn" class="btn btn-outline btn-icon btn-sm" title="Play/Pause (Space)" aria-label="Play or pause"><svg class="i" id="editorPlayIconPlay"><use href="#i-play"/></svg><svg class="i" id="editorPlayIconPause" style="display:none;"><use href="#i-pause"/></svg></button>
-          <span class="editor-time" id="editorTimeDisplay">0:00 / 0:00</span>
-          <button type="button" id="editorUndoBtn" class="btn btn-outline btn-icon btn-sm" title="Undo (Ctrl+Z)" aria-label="Undo"><svg class="i"><use href="#i-undo-2"/></svg></button>
-          <button type="button" id="editorRedoBtn" class="btn btn-outline btn-icon btn-sm" title="Redo (Ctrl+Y)" aria-label="Redo"><svg class="i"><use href="#i-redo-2"/></svg></button>
-          <span class="editor-spacer"></span>
-          <span class="hint inline"><span class="editor-autosave-dot" id="editorAutosaveDot"></span><span id="editorAutosaveLabel">Not saved</span></span>
-        </div>
-
-        <div class="editor-findbar">
-          <input id="editorFindInput" class="input" placeholder="Find…" aria-label="Find" />
-          <input id="editorReplaceInput" class="input" placeholder="Replace with…" aria-label="Replace with" />
-          <button type="button" id="editorReplaceAllBtn" class="btn btn-outline btn-sm">Replace all</button>
-        </div>
-
-        <div class="waveform-wrap">
-          <canvas class="waveform-canvas" id="editorWaveform" width="640" height="64"></canvas>
-          <div class="waveform-playhead" id="editorPlayhead" style="left:0;"></div>
-        </div>
-        <div class="timeline-track" id="editorTimelineTrack"></div>
-        <audio id="editorAudioEl" preload="auto"></audio>
-
-        <p class="hint mb-3" id="editorKeyHint">Drag a block to move it, drag an edge to trim. Space: play/pause. Ctrl+Z / Ctrl+Y: undo / redo.</p>
-
-        <div id="editorSegList"></div>
-
-        <div class="action-bar">
-          <button type="button" id="editorApplyBtn" class="btn btn-primary btn-lg btn-block">Apply changes to subtitles</button>
-        </div>
-        <p class="hint" id="editorApplyHint"></p>
-      </div>
       </section>
 
       <section class="tab-page" id="tab-converter">
@@ -729,6 +736,10 @@
           <button type="button" id="localRevealBtn" class="btn btn-outline btn-sm" style="display:none;">Show folder</button>
           <button type="button" id="localRemoveBtn" class="btn btn-outline btn-sm" style="display:none;">Remove</button>
         </div>
+        <div class="row-between" id="localVtRow">
+          <p class="hint" id="localVtLine">Voice detection: checking&hellip;</p>
+          <button type="button" id="localVtBtn" class="btn btn-outline btn-sm">Voice detection&hellip;</button>
+        </div>
         <div class="row-between" id="localGpuRow">
           <p class="hint" id="localGpuLine">NVIDIA GPU speed-up: checking&hellip;</p>
           <button type="button" id="localGpuBtn" class="btn btn-outline btn-sm">GPU&hellip;</button>
@@ -856,6 +867,24 @@
           <p class="hint" id="wcGeminiStatus" role="status"></p>
         </div>
 
+        <div class="panel" id="wcVoice">
+          <div class="panel-head">
+            <span class="panel-title">Voice detection</span>
+            <span class="badge ml-auto" id="wcVoiceBadge">Recommended</span>
+          </div>
+          <p class="hint">Tells the voices apart and finds exactly when each person speaks, so every voice gets its own lines and colour, and captions line up word by word. Runs on this computer; no audio leaves it for this step.</p>
+          <p class="hint" id="wcVoiceSize"></p>
+          <div class="progress-wrap" id="wcVoiceProg" style="display:none;" role="status">
+            <div class="bar-head"><span id="wcVoiceProgLabel">Starting&hellip;</span><span id="wcVoiceProgPct">0%</span></div>
+            <div class="bar"><i id="wcVoiceProgFill"></i></div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="wcVoiceBtn" class="btn btn-primary btn-sm" style="display:none;">Download</button>
+            <button type="button" id="wcVoiceCancel" class="btn btn-outline btn-sm" style="display:none;">Cancel</button>
+          </div>
+          <p class="hint" id="wcVoiceStatus" role="status"></p>
+        </div>
+
         <div class="panel" id="wcOffline">
           <div class="panel-head">
             <span class="panel-title">Free offline transcription</span>
@@ -926,7 +955,7 @@
         <div class="about">
           <div class="mark mark-lg" aria-hidden="true">උ</div>
           <div class="about-name">Upasirasi</div>
-          <div class="hint" id="aboutVersion">Version 0.0.6</div>
+          <div class="hint" id="aboutVersion">Version 0.0.7</div>
         </div>
         <div class="sec">
           <span class="sec-label">Source</span>
@@ -969,6 +998,7 @@
         <div class="ab" data-ab="place">
           <button type="button" class="btn" data-tab="animate">Back</button>
           <div id="applySection" class="ab-row ml-auto">
+            <button type="button" id="srtPoolBtn" class="btn btn-outline" style="display:none;" title="Put an SRT file in the Media Pool to drag onto Resolve's subtitle track">SRT to Media Pool</button>
             <button type="button" id="applyBtn" class="btn btn-primary">Add subtitle track</button>
             <button type="button" id="addAnimBtn" class="btn btn-primary">Add to timeline<span class="btn-meta">on <span id="trackBtnLabel">V2</span></span></button>
           </div>
@@ -993,7 +1023,9 @@
   <script src="js/uni2fm.js"></script>
   <script src="js/updater.js"></script>
   <script src="js/editor.js"></script>
+  <script src="js/review.js"></script>
   <script src="js/localasr.js"></script>
+  <script src="js/voicetiming.js"></script>
   <script src="js/elevenlabs.js"></script>
   <script src="js/fontscan.js"></script>
   <script src="js/captionstyles.js"></script>

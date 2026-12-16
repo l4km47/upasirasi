@@ -15,7 +15,7 @@ $bytes = 0
 $count = 0
 Get-ChildItem -Path $src -Recurse -File -Force | ForEach-Object {
     $rel = $_.FullName.Substring($src.Length + 1).Replace('\', '/')
-    if ($rel -eq '.debug' -or $rel -like 'installer/*' -or $rel -like 'dist/*' -or $rel -like 'local-ai/*' -or $rel -like '.git/*' -or $rel -like '.git*' -or $rel -like '*.md' -or $rel -eq 'install.ps1' -or $rel -eq 'install.sh') { return }
+    if ($rel -eq '.debug' -or $rel -like 'installer/*' -or $rel -like 'dist/*' -or $rel -like 'local-ai/*' -or $rel -like 'docs/*' -or $rel -like '.git/*' -or $rel -like '.git*' -or $rel -like '*.md' -or $rel -eq 'install.ps1' -or $rel -eq 'install.sh') { return }
     [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $rel, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
     $bytes += $_.Length
     $count++

@@ -2,96 +2,41 @@ var fs = cep_node.require("fs");
 var https = cep_node.require("https");
 var GEMINI_HOST = "generativelanguage.googleapis.com";
 
-var INSTRUCTIONS =
-  "You are transcribing spoken Sinhala audio for video subtitles that must be " +
-  "PRECISELY time-synced to the audio, this is the most important requirement.\n\n" +
-  "Rules:\n" +
-  "1. Write the transcript ONLY in Sinhala script (Unicode). Never romanize, never translate to English.\n" +
-  "2. Split into SHORT segments, prefer one clause or breath-group per segment " +
-  "(roughly 3-8 words) rather than a full sentence. Shorter segments give more " +
-  "accurate, finer-grained timing than long ones. Each should be roughly 1-2 lines. " +
-  "{LINE_BREAK_RULE} Break at natural pauses, never mid-word, never inside a Sinhala conjunct/ligature cluster.\n" +
-  "3. For every segment, listen carefully for the EXACT moment that segment's speech " +
-  "starts and ends, start_time and end_time must match the real audio precisely, not " +
-  "an estimate based on segment length or word count. If a segment is preceded or " +
-  "followed by a pause, do not include that pause in start_time/end_time.\n" +
-  "4. Do not extrapolate or assume constant speaking pace between segments, check each " +
-  "segment's timing independently against what you actually hear.\n" +
-  "5. Skip long silences; don't invent text.\n" +
-  "6. Return ONLY valid JSON, no markdown fences, no commentary:\n" +
-  '{ "segments": [ { "start_time": 0.0, "end_time": 2.4, "sinhala_text": "..." } ] }';
-
-var SMART_INSTRUCTIONS =
-  "You are transcribing spoken Sinhala (and possibly mixed English) audio for " +
-  "video subtitles, producing a CLEAN, READABLE transcript the way an experienced " +
-  "human captioner would, not a raw word-for-word dump.\n\n" +
-  "Rules:\n" +
-  "1. Write Sinhala speech in Sinhala Unicode script. If the speaker says an " +
-  "English word or phrase mid-sentence (a name, brand, borrowed term), keep THAT " +
-  "part in Latin/English letters exactly as spoken, do not transliterate it into " +
-  "Sinhala script, and do not translate anything.\n" +
-  "2. Remove filler and hesitation sounds (e.g. um, ah, mm, false starts, repeated " +
-  "stutter words) so the captions read cleanly, but never remove or alter actual " +
-  "content or change the speaker's meaning.\n" +
-  "3. Add natural punctuation (commas, full stops, question marks) based on sentence " +
-  "structure and intonation, even though the speaker didn't literally say punctuation.\n" +
-  "4. Split into SHORT segments, prefer one clause or breath-group per segment " +
-  "(roughly 3-8 words) rather than a full sentence. Shorter segments give more " +
-  "accurate, finer-grained timing than long ones. Each should be roughly 1-2 lines. " +
-  "{LINE_BREAK_RULE} Break at natural clause/sentence boundaries, never mid-word, " +
-  "never inside a Sinhala conjunct/ligature cluster.\n" +
-  "5. For every segment, listen carefully for the EXACT moment that segment's speech " +
-  "starts and ends, timings must match the real audio precisely (even after filler " +
-  "words are removed from the displayed text), not an estimate based on segment " +
-  "length. If a segment is preceded or followed by a pause, do not include that pause.\n" +
-  "6. Do not extrapolate or assume constant speaking pace between segments, check each " +
-  "segment's timing independently against what you actually hear.\n" +
-  "7. Skip long silences; don't invent text that wasn't said.\n" +
-  "8. Return ONLY valid JSON, no markdown fences, no commentary:\n" +
-  '{ "segments": [ { "start_time": 0.0, "end_time": 2.4, "sinhala_text": "..." } ] }';
-
-var OTHER_INSTRUCTIONS =
-  "You are transcribing spoken audio for video subtitles that must be " +
-  "PRECISELY time-synced to the audio, this is the most important requirement.\n\n" +
-  "Rules:\n" +
-  "1. {LANGUAGE_RULE} Never translate it into another language and never romanize it.\n" +
-  "2. Split into SHORT segments, prefer one clause or breath-group per segment " +
-  "(roughly 3-8 words) rather than a full sentence. Each should be roughly 1-2 lines. " +
-  "{LINE_BREAK_RULE} Break at natural pauses, never mid-word.\n" +
-  "3. For every segment, listen carefully for the EXACT moment that segment's speech " +
-  "starts and ends, start_time and end_time must match the real audio precisely, not " +
-  "an estimate based on segment length or word count. If a segment is preceded or " +
-  "followed by a pause, do not include that pause in start_time/end_time.\n" +
-  "4. Do not extrapolate or assume constant speaking pace between segments, check each " +
-  "segment's timing independently against what you actually hear.\n" +
-  "5. Skip long silences; don't invent text.\n" +
-  "6. Return ONLY valid JSON, no markdown fences, no commentary. \"language\" is the English name of the language that is spoken:\n" +
-  '{ "language": "English", "segments": [ { "start_time": 0.0, "end_time": 2.4, "text": "..." } ] }';
-
-var OTHER_SMART_INSTRUCTIONS =
-  "You are transcribing spoken audio for video subtitles, producing a CLEAN, READABLE " +
-  "transcript the way an experienced human captioner would, not a raw word-for-word dump.\n\n" +
-  "Rules:\n" +
-  "1. {LANGUAGE_RULE} If the speaker says a word or phrase from another language " +
-  "mid-sentence (a name, brand, borrowed term), keep THAT part as spoken in its own " +
-  "usual spelling, do not translate anything.\n" +
-  "2. Remove filler and hesitation sounds (e.g. um, ah, mm, false starts, repeated " +
-  "stutter words) so the captions read cleanly, but never remove or alter actual " +
-  "content or change the speaker's meaning.\n" +
-  "3. Add natural punctuation (commas, full stops, question marks) based on sentence " +
-  "structure and intonation, even though the speaker didn't literally say punctuation.\n" +
-  "4. Split into SHORT segments, prefer one clause or breath-group per segment " +
-  "(roughly 3-8 words) rather than a full sentence. Each should be roughly 1-2 lines. " +
-  "{LINE_BREAK_RULE} Break at natural clause/sentence boundaries, never mid-word.\n" +
-  "5. For every segment, listen carefully for the EXACT moment that segment's speech " +
-  "starts and ends, timings must match the real audio precisely (even after filler " +
-  "words are removed from the displayed text), not an estimate based on segment " +
-  "length. If a segment is preceded or followed by a pause, do not include that pause.\n" +
-  "6. Do not extrapolate or assume constant speaking pace between segments, check each " +
-  "segment's timing independently against what you actually hear.\n" +
-  "7. Skip long silences; don't invent text that wasn't said.\n" +
-  "8. Return ONLY valid JSON, no markdown fences, no commentary. \"language\" is the English name of the language that is spoken:\n" +
-  '{ "language": "English", "segments": [ { "start_time": 0.0, "end_time": 2.4, "text": "..." } ] }';
+function buildTranscribePrompt(o) {
+  var sinhala = o.sinhala, smart = o.smart, rules = [], n = 0;
+  function rule(t) { rules.push((++n) + ". " + t); }
+  var head = smart
+    ? "You are transcribing spoken audio for video subtitles, producing a CLEAN, READABLE transcript the way an experienced human captioner would, with every line precisely time-synced to the voice that says it."
+    : "You are transcribing spoken audio for video subtitles that must be PRECISELY time-synced to the audio, this is the most important requirement.";
+  if (sinhala && !o.auto) {
+    rule("The speech is Sinhala, often mixed with English. Write Sinhala speech in Sinhala Unicode script. Keep English words and phrases (names, brands, game terms) in Latin letters exactly as spoken. Never romanize Sinhala and never translate anything.");
+  } else if (o.auto) {
+    rule("First identify the language that is mainly spoken, then write the transcript in that language, in its normal native script. If it is Sinhala, write Sinhala in Sinhala Unicode script and keep English words and phrases (names, brands, game terms) in Latin letters exactly as spoken. Never romanize and never translate.");
+  } else {
+    rule("The speech is in " + o.sourceLanguage + ". Write the transcript in " + o.sourceLanguage + ", in its normal native script. Keep words from other languages as spoken in their usual spelling. Never romanize and never translate.");
+  }
+  rule("The audio may be gameplay, a stream or a group conversation with several people, sometimes talking at the same time, over game sounds and music. Ignore game sounds, music and in-game voice lines unless a person repeats them. Tell the voices apart and give each person a stable speaker id: \"S1\" for the first voice heard, \"S2\" for the next new voice, and so on. Keep the same id for the same voice through the whole clip.");
+  rule("Write each person's words as their own segments. Never merge two people into one segment. Segments from different speakers may overlap in time when they talk over each other.");
+  if (smart) {
+    rule("Remove filler and hesitation sounds (um, ah, false starts, stutters) so the captions read cleanly, but never remove or change real content.");
+    rule("Add natural punctuation based on sentence structure and intonation.");
+  }
+  rule("Split into SHORT segments, one clause or breath-group each (roughly 2-7 words). Shorter segments give finer timing. " + o.lineBreakRule + " Break at natural pauses, never mid-word" + (sinhala ? ", never inside a Sinhala conjunct cluster" : "") + ".");
+  rule("For every segment, start_time is the moment that person starts saying its first word and end_time is when they finish its last word, in seconds with two decimals. Measure each segment against what you hear. Never space segments evenly and never assume a constant speaking pace.");
+  if (o.spans && o.spans.length) {
+    rule("A voice detector found speech only in these time ranges (seconds): " + o.spans.map(function (r) { return r.s.toFixed(2) + "-" + r.e.toFixed(2); }).join(", ") + ". Every segment must lie inside these ranges. Outside them there is no speech.");
+  }
+  if (o.turns && o.turns.length) {
+    var ids = {};
+    o.turns.forEach(function (r) { ids[r.spk] = true; });
+    var nv = Object.keys(ids).length;
+    rule("A speaker detector heard " + nv + " different voice" + (nv === 1 ? "" : "s") + " and found who speaks when (seconds, voice): " + o.turns.slice(0, 400).map(function (r) { return r.s.toFixed(2) + "-" + r.e.toFixed(2) + " " + r.spk; }).join(", ") + ". Use these voice ids as the speaker ids. Start a new segment wherever the voice changes, and give each segment the id of the voice speaking it. Where two ranges overlap, two people talk at once: write both people's words as separate overlapping segments.");
+  }
+  rule("Do not include silences, and never invent words you can't hear. If a word is unclear, write your best guess of what was said.");
+  rule("Return ONLY valid JSON, no markdown fences, no commentary. \"language\" is the English name of the main spoken language:");
+  return head + "\n\nRules:\n" + rules.join("\n") + "\n" +
+    '{ "language": "Sinhala", "segments": [ { "start_time": 0.42, "end_time": 2.10, "speaker": "S1", "text": "..." } ] }';
+}
 
 var DEFAULT_TIMEOUT_MS = 90000;
 var STREAM_SILENCE_MS = 20000;
@@ -190,10 +135,10 @@ function isExcludedModelType(id) {
 
 var MODEL_PICKS = {
   flash: [
-    "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.1-flash-lite",
-    "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
-    "gemini-3-flash-preview", "gemini-3.5-flash-lite",
-    "gemini-flash-latest", "gemini-flash-lite-latest"
+    "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash",
+    "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3-flash-preview",
+    "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest"
   ],
   fast: [
     "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest",
@@ -417,6 +362,11 @@ function tryModelsInOrder(cands, apiKey, request, onOk, onErr, onProgress) {
           _lastApiError = "Empty answer from " + model + (streamed.finishReason ? " (" + streamed.finishReason + ")" : "");
           next();
           return;
+        } else if (request.validate && !request.validate(streamed.text)) {
+          _lastApiError = "Unreadable answer from " + model + ": " + String(streamed.text).slice(0, 200);
+          onProgress(friendlyModelName(model) + " gave an unreadable answer. Switching model…");
+          next();
+          return;
         } else {
           _lastGoodModel = model;
           delete _modelHealth[model];
@@ -624,6 +574,125 @@ function parseModelJson(text) {
   catch (e) { return JSON.parse(String(text).replace(/```json|```/g, "").trim()); }
 }
 
+function buildPiecePrompt(o) {
+  var rules = [], n = 0;
+  function rule(t) { rules.push((++n) + ". " + t); }
+  var head = "You are transcribing ONE short piece (" + o.dur.toFixed(1) + " s) cut out of a longer video, for subtitles. Getting every word exactly right is the most important requirement.";
+  if (o.sinhala && !o.auto) {
+    rule("The speech is Sinhala, often mixed with English. Write Sinhala speech in Sinhala Unicode script. Keep English words and phrases (names, brands, game terms) in Latin letters exactly as spoken. Never romanize Sinhala and never translate anything.");
+  } else if (o.auto) {
+    rule("Write the transcript in the language that is spoken, in its normal native script. If it is Sinhala, write Sinhala in Sinhala Unicode script and keep English words and phrases (names, brands, game terms) in Latin letters exactly as spoken. Never romanize and never translate.");
+  } else {
+    rule("The speech is in " + o.sourceLanguage + ". Write it in " + o.sourceLanguage + ", in its normal native script. Keep words from other languages in their usual spelling. Never romanize and never translate.");
+  }
+  if (o.sinhala) rule("This is casual spoken Sinhala between friends, often while gaming: slang, short forms and swearing are normal. Write the words as they are actually pronounced, never replace them with formal or literary Sinhala, and never correct what people say.");
+  if (o.voices.length === 1) {
+    rule("Only one person speaks in this piece. Use the speaker id \"" + o.voices[0] + "\" for every segment.");
+  } else {
+    rule("These people speak in this piece (seconds from the start of THIS piece, voice id): " + o.turns.map(function (t) { return t.s.toFixed(2) + "-" + t.e.toFixed(2) + " " + t.spk; }).join(", ") + ". Use exactly these speaker ids. Give each segment the id of the person saying it. Where two ranges overlap, two people talk at once: write each person's words as their own overlapping segment.");
+  }
+  rule("Write every word that is said, in the order it is said. Do not skip short words, interjections, names or quiet speech, do not summarize and do not add words that are not said. Ignore game sounds, music and in-game voices.");
+  if (o.smart) rule("Leave out only pure filler sounds (um, ah) and add natural punctuation. Keep all real words.");
+  rule("Split into SHORT segments, one clause or breath-group each (roughly 2-7 words). " + o.lineBreakRule);
+  rule("start_time and end_time are seconds from the start of THIS piece, with two decimals: when that person starts the first word and finishes the last word of the segment.");
+  rule("If there is no human speech at all, return an empty segments list.");
+  rule("Return ONLY valid JSON, no markdown fences, no commentary. \"language\" is the English name of the spoken language:");
+  return head + "\n\nRules:\n" + rules.join("\n") + "\n" +
+    '{ "language": "Sinhala", "segments": [ { "start_time": 0.30, "end_time": 1.85, "speaker": "' + o.voices[0] + '", "text": "..." } ] }';
+}
+
+function _wav16Slice(buf, s, e) {
+  var rate = 16000, a = 44 + Math.max(0, Math.floor(s * rate)) * 2, b = Math.min(buf.length, 44 + Math.ceil(e * rate) * 2);
+  var pcm = buf.slice(a, Math.max(a, b - ((b - a) % 2)));
+  var h = Buffer.alloc(44);
+  h.write("RIFF", 0); h.writeUInt32LE(36 + pcm.length, 4); h.write("WAVE", 8);
+  h.write("fmt ", 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write("data", 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+
+var PIECE_PARALLEL = 3;
+
+function transcribePieces(opts, onDone, onError) {
+  var apiKey = opts.apiKey, pieces = opts.pieces || [];
+  var onProgress = opts.onProgress || function () {};
+  var sourceLanguage = opts.sourceLanguage || "Sinhala";
+  var isAuto = sourceLanguage === "auto", isSinhala = sourceLanguage === "Sinhala";
+  var lineBreakRule = opts.lineMode === "words"
+    ? ("Aim for about " + (opts.wordsPerLine || 5) + " words per segment.")
+    : ("Keep each segment under " + (opts.maxCharsPerLine || 42) + " characters.");
+  if (!apiKey) { onError(new Error("Missing Gemini API key.")); return; }
+  if (!pieces.length) { onError(new Error("No speech pieces to transcribe.")); return; }
+  var buf;
+  try { buf = fs.readFileSync(opts.wav16); } catch (e) { onError(new Error("Could not read the audio: " + e.message)); return; }
+  onProgress("Checking available models…");
+  listModels(apiKey, function (models) {
+    var cands = applyExactModelOverride(rankCandidates(models, opts.model || "flash"), opts.exactModel);
+    if (!cands.length) { onError(new Error("No usable Gemini model available on this account.")); return; }
+    var results = new Array(pieces.length), used = {}, langs = {}, failed = 0, retried = 0, nextI = 0, active = 0, finished = 0, lastErr = null;
+    function report() { onProgress("Transcribing piece " + Math.min(pieces.length, finished + 1) + " / " + pieces.length + "…"); }
+    function launch() {
+      while (active < PIECE_PARALLEL && nextI < pieces.length) { active++; one(nextI++, null); }
+    }
+    function settle() {
+      active--; finished++;
+      report();
+      if (finished < pieces.length) { launch(); return; }
+      if (failed > pieces.length / 2) { onError(lastErr || new Error("Most pieces failed to transcribe.")); return; }
+      var segs = [];
+      results.forEach(function (r) { if (r) segs = segs.concat(r); });
+      segs.sort(function (a, b) { return a.start - b.start; });
+      segs.forEach(function (x, i) { x.id = i; });
+      var top = null;
+      for (var m in used) if (used.hasOwnProperty(m) && (!top || used[m] > used[top])) top = m;
+      var lang = isSinhala ? "Sinhala" : "";
+      if (!lang) {
+        var all = segs.map(function (x) { return x.text; }).join(" ");
+        var si = (all.match(/[\u0D80-\u0DFF]/g) || []).length, letters = (all.match(/[\u0D80-\u0DFFA-Za-z]/g) || []).length;
+        if (si && si >= letters * 0.5) lang = "Sinhala";
+        else for (var l in langs) if (langs.hasOwnProperty(l) && (!lang || langs[l] > langs[lang])) lang = l;
+      }
+      onDone(segs, { language: lang || (isAuto ? "" : sourceLanguage), model: top, modelName: top ? friendlyModelName(top) : "", models: Object.keys(used).map(friendlyModelName), pieces: pieces.length, failed: failed, retried: retried });
+    }
+    function one(i, avoid) {
+      var p = pieces[i];
+      var rel = p.turns.map(function (t) { return { s: Math.max(0, t.s - p.s), e: Math.min(p.e - p.s, t.e - p.s), spk: t.spk }; });
+      var prompt = buildPiecePrompt({ sinhala: isSinhala || isAuto, auto: isAuto, sourceLanguage: sourceLanguage, smart: !!opts.smart, dur: p.e - p.s, turns: rel, voices: p.voices, lineBreakRule: lineBreakRule });
+      var audio = _wav16Slice(buf, p.s, p.e);
+      var list = cands;
+      if (avoid && cands.length > 1) list = cands.filter(function (c) { return c !== avoid; }).concat([avoid]);
+      var request = {
+        contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: "audio/wav", data: audio.toString("base64") } }] }],
+        generationConfig: { temperature: 0, responseMimeType: "application/json" },
+        validate: function (t) { try { var x = parseModelJson(t); return Array.isArray(x) || !!(x && Array.isArray(x.segments)); } catch (e) { return false; } },
+        timeoutMs: 60000,
+        pinned: avoid ? null : (opts.exactModel || null)
+      };
+      tryModelsInOrder(list, apiKey, request, function (text, model) {
+        var parsed; try { parsed = parseModelJson(text); } catch (e) { parsed = { segments: [] }; }
+        var raw = Array.isArray(parsed) ? parsed : (parsed.segments || []);
+        if (!raw.length && !avoid && cands.length > 1) { retried++; one(i, model); return; }
+        used[model] = (used[model] || 0) + 1;
+        var lg = String((parsed && parsed.language) || "").trim();
+        if (lg) langs[lg] = (langs[lg] || 0) + 1;
+        results[i] = raw.map(function (r) {
+          var a = p.s + Number(r.start_time), b = p.s + Number(r.end_time);
+          if (!isFinite(a)) a = p.speechStart;
+          if (!isFinite(b) || b <= a) b = Math.min(p.e, a + 1);
+          a = Math.max(p.s, Math.min(p.e, a)); b = Math.max(a + 0.1, Math.min(p.e, b));
+          var spk = String(r.speaker || "").trim();
+          if (p.voices.indexOf(spk) < 0) spk = p.voices.length === 1 ? p.voices[0] : "";
+          return { start: a, end: b, text: String(r.sinhala_text || r.text || "").trim(), speaker: spk, piece: i };
+        }).filter(function (x) { return x.text; });
+        settle();
+      }, function (err) { failed++; lastErr = err; results[i] = null; settle(); }, function () {});
+    }
+    report();
+    launch();
+  }, onError);
+}
+
 function transcribeAudio(opts, onDone, onError) {
   var apiKey = opts.apiKey;
   var preference = opts.model || "flash";
@@ -648,7 +717,7 @@ function transcribeAudio(opts, onDone, onError) {
     audio = compact.data;
     seconds = compact.seconds;
   }
-  var timeoutMs = Math.min(60000, STREAM_SILENCE_MS + Math.round((seconds || 0) * 30));
+  var timeoutMs = Math.max(60000, Math.min(180000, 30000 + Math.round((seconds || 0) * 250)));
 
   var sourceLanguage = opts.sourceLanguage || "Sinhala";
   var isSinhala = sourceLanguage === "Sinhala";
@@ -658,19 +727,13 @@ function transcribeAudio(opts, onDone, onError) {
     ? ("Aim for about " + wordsPerLine + " words per line (a little less or more is fine if it reads more naturally).")
     : ("Keep each line under " + maxCharsPerLine + (isSinhala ? " Sinhala" : "") + " characters.");
 
-  var languageRule = isAuto
-    ? "First identify the language that is mainly spoken, then write the transcript in that language, in its normal native script."
-    : "The speech is in " + sourceLanguage + ". Write the transcript in " + sourceLanguage + ", in its normal native script.";
 
   onProgress("Checking available models…");
   listModels(apiKey, function (models) {
     var cands = applyExactModelOverride(rankCandidates(models, preference), opts.exactModel);
     if (!cands.length) { onError(new Error("No usable Gemini model available on this account.")); return; }
 
-    var base = isSinhala
-      ? (smart ? SMART_INSTRUCTIONS : INSTRUCTIONS)
-      : (smart ? OTHER_SMART_INSTRUCTIONS : OTHER_INSTRUCTIONS);
-    var prompt = base.replace("{LINE_BREAK_RULE}", lineBreakRule).replace("{LANGUAGE_RULE}", languageRule);
+    var prompt = buildTranscribePrompt({ sinhala: isSinhala || isAuto, auto: isAuto, smart: smart, sourceLanguage: sourceLanguage, lineBreakRule: lineBreakRule, spans: opts.speechSpans || null, turns: opts.speakerTurns || null });
 
     onPhase("uploading");
     if (audio.length > INLINE_AUDIO_MAX_BYTES) {
@@ -685,7 +748,10 @@ function transcribeAudio(opts, onDone, onError) {
     function run(audioPart, uploadedName) {
       var request = {
         contents: [{ role: "user", parts: [{ text: prompt }, audioPart] }],
-        generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
+        generationConfig: { temperature: 0, responseMimeType: "application/json" },
+        validate: function (t) {
+          try { var p = parseModelJson(t), r = Array.isArray(p) ? p : p && p.segments; return !!(r && r.length); } catch (e) { return false; }
+        },
         timeoutMs: timeoutMs,
         pinned: opts.exactModel || null
       };
@@ -701,9 +767,15 @@ function transcribeAudio(opts, onDone, onError) {
               onError(new Error("Model " + usedModel + " returned no segments. The audio may be silent or too long. Try a shorter clip.")); return;
             }
             var segs = rawSegs.map(function (s, i) {
-              return { id: i, start: Number(s.start_time), end: Number(s.end_time), text: String(s.sinhala_text || s.text || "").trim() };
+              return { id: i, start: Number(s.start_time), end: Number(s.end_time), text: String(s.sinhala_text || s.text || "").trim(), speaker: String(s.speaker || "").trim() };
             });
-            onDone(segs, { language: isSinhala ? "Sinhala" : (String((parsed && parsed.language) || "").trim() || (isAuto ? "" : sourceLanguage)) });
+            var lang = isSinhala ? "Sinhala" : String((parsed && parsed.language) || "").trim();
+            if (!lang && isAuto) {
+              var all = segs.map(function (x) { return x.text; }).join(" ");
+              var si = (all.match(/[\u0D80-\u0DFF]/g) || []).length, letters = (all.match(/[\u0D80-\u0DFFA-Za-z]/g) || []).length;
+              if (si && si >= letters * 0.5) lang = "Sinhala";
+            }
+            onDone(segs, { language: lang || (isAuto ? "" : sourceLanguage), model: usedModel, modelName: friendlyModelName(usedModel), models: [friendlyModelName(usedModel)] });
           } catch (e) { onError(new Error("Failed to parse response from " + usedModel + ": " + e.message)); }
         },
         function (finalErr) { deleteUploadedFile(apiKey, uploadedName); onError(finalErr); },

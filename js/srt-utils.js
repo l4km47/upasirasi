@@ -72,7 +72,8 @@ function splitSegmentsForWordsPerLine(segments, wordsPerLine, maxLinesPerCue) {
         id: seg.id,
         start: seg.start + dur * startFrac,
         end: seg.start + dur * endFrac,
-        text: chunk.join(" ")
+        text: chunk.join(" "),
+        speaker: seg.speaker || ""
       });
       wordIdx += chunk.length;
       elapsedWords += chunk.length;
@@ -107,7 +108,8 @@ function rescaleSegmentsToDuration(segments, actualDurationSeconds) {
       id: s.id,
       start: s.start * scale,
       end: Math.min(s.end * scale, actualDurationSeconds),
-      text: s.text
+      text: s.text,
+      speaker: s.speaker || ""
     };
   });
   return { segments: scaled, rescaled: true, scale: scale, before: lastEnd, after: actualDurationSeconds };
@@ -131,14 +133,17 @@ function sanitizeSegments(raw) {
     if (start < 0) start = 0;
     if (end <= start) { end = start + MIN_DUR; warnings.push("Fixed zero/negative duration at segment #" + (i + 1)); }
 
-    cleaned.push({ start: start, end: end, text: text });
+    cleaned.push({ start: start, end: end, text: text, speaker: seg.speaker ? String(seg.speaker) : "" });
   }
 
   cleaned.sort(function (a, b) { return a.start - b.start; });
 
-  for (var k = 1; k < cleaned.length; k++) {
-    var prev = cleaned[k - 1];
+  var lastBy = {};
+  for (var k = 0; k < cleaned.length; k++) {
     var cur = cleaned[k];
+    var prev = lastBy[cur.speaker];
+    lastBy[cur.speaker] = cur;
+    if (!prev) { if (cur.end - cur.start < MIN_DUR) cur.end = cur.start + MIN_DUR; continue; }
     if (cur.start < prev.end + GAP) {
       var shift = prev.end + GAP;
       var dur = cur.end - cur.start;
@@ -176,17 +181,36 @@ function segmentsToSrt(segments, opts) {
     warnings = warnings.concat(res2.warnings);
   }
 
+  var wrap = function (t) { return mode === "words" ? wrapByWordCount(t, wordsPerLine) : wrapSinhalaText(t, maxCharsPerLine); };
+  var cues = mergeSpeakerOverlaps(segs);
   var out = [];
-  for (var i = 0; i < segs.length; i++) {
+  for (var i = 0; i < cues.length; i++) {
     out.push(String(i + 1));
-    out.push(secondsToSrtTime(segs[i].start) + " --> " + secondsToSrtTime(segs[i].end));
-    var wrapped = (mode === "words")
-      ? wrapByWordCount(segs[i].text, wordsPerLine)
-      : wrapSinhalaText(segs[i].text, maxCharsPerLine);
-    out.push(wrapped);
+    out.push(secondsToSrtTime(cues[i].start) + " --> " + secondsToSrtTime(cues[i].end));
+    out.push(cues[i].parts.length > 1
+      ? cues[i].parts.map(function (p) { return "- " + p.text; }).join("\n")
+      : wrap(cues[i].parts[0].text));
     out.push("");
   }
-  return { srt: out.join("\n") + "\n", warnings: warnings, count: segs.length };
+  return { srt: out.join("\n") + "\n", warnings: warnings, count: cues.length };
+}
+
+function mergeSpeakerOverlaps(segs) {
+  var sorted = segs.slice().sort(function (a, b) { return a.start - b.start; });
+  var cues = [];
+  sorted.forEach(function (s) {
+    var c = cues[cues.length - 1];
+    if (c && s.start < c.end - 0.05 && c.parts.length < 2 && (s.speaker || "") !== (c.parts[0].speaker || "")) {
+      var ov = Math.min(c.end, s.end) - s.start, shortest = Math.min(c.end - c.start, s.end - s.start);
+      if (ov >= shortest * 0.4) { c.parts.push(s); c.end = Math.max(c.end, s.end); return; }
+    }
+    if (c && s.start < c.end + 0.02) {
+      if (s.start - 0.02 - c.start >= 0.3) c.end = s.start - 0.02;
+      else s = { start: c.end + 0.02, end: Math.max(s.end, c.end + 0.32), text: s.text, speaker: s.speaker };
+    }
+    cues.push({ start: s.start, end: s.end, parts: [s] });
+  });
+  return cues;
 }
 
 function parseSrt(text) {

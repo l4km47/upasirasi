@@ -417,12 +417,12 @@ function localAiGpuDetect(cb) {
   });
 }
 
-function localAiGpuFiles(m) {
-  var list = (m && m.files && m.files.win_cuda) || [];
-  return list.filter(function (f) {
+function _laGzFiles(list) {
+  return (list || []).filter(function (f) {
     return _laValidFile(f) && f.gz && f.gz.size > 0 && /^[0-9a-f]{64}$/.test(f.gz.sha256);
   });
 }
+function localAiGpuFiles(m) { return _laGzFiles(m && m.files && m.files.win_cuda); }
 function localAiGpuDownloadSize(m) { return localAiGpuFiles(m).reduce(function (a, f) { return a + f.gz.size; }, 0); }
 function localAiGpuDiskSize(m) { return localAiGpuFiles(m).reduce(function (a, f) { return a + f.size; }, 0); }
 
@@ -479,48 +479,55 @@ function localAiInstallGpu(opts, done) {
     var files = localAiGpuFiles(m);
     if (!files.length) { finish(new Error("The GPU speed-up isn't available yet.")); return; }
     try { _laMkdirp(dir); } catch (e) { finish(e); return; }
-    var total = localAiGpuDownloadSize(m), unpacked = localAiGpuDiskSize(m), doneBytes = 0, t0 = Date.now(), startBytes = 0;
-    files.forEach(function (f) {
-      var full = _lapath.join(dir, f.name);
-      try { if (_lafs.statSync(full).size === f.size) { f._done = true; doneBytes += f.gz.size; return; } } catch (e) {}
-      try { doneBytes += Math.min(f.gz.size, _lafs.statSync(full + ".gz.part").size); } catch (e) {}
+    _laFetchGzGroup(files, dir, state, opts.onProgress, function (err2) {
+      if (err2) { finish(err2); return; }
+      var prev = localAiSettings().gpu || {};
+      _laSaveSettings({ gpu: { files: files.map(function (f) { return { name: f.name, size: f.size, sha256: f.sha256 }; }),
+        version: m.version, enabled: prev.enabled !== false } });
+      _laGpuLast = null;
+      finish(null, localAiGpuStatus());
     });
-    startBytes = doneBytes;
-    localAiFreeSpace(dir, function (free) {
-      var need = unpacked + total - doneBytes;
-      if (free !== null && free < need + LOCAL_AI_SPACE_MARGIN) {
-        finish(Object.assign(new Error("Not enough free space: " + localAiFormatBytes(need) + " needed, " + localAiFormatBytes(free) + " free."), { code: "no_space" }));
-        return;
-      }
-      function report(name) {
-        var secs = (Date.now() - t0) / 1000;
-        if (opts.onProgress) opts.onProgress({ done: doneBytes, total: total, file: name, speed: secs > 1 ? (doneBytes - startBytes) / secs : 0 });
-      }
-      var i = -1;
-      (function next() {
-        if (state.cancelled) { finish(Object.assign(new Error("Download cancelled."), { code: "cancelled" })); return; }
-        i++;
-        if (i >= files.length) {
-          var prev = localAiSettings().gpu || {};
-          _laSaveSettings({ gpu: { files: files.map(function (f) { return { name: f.name, size: f.size, sha256: f.sha256 }; }),
-            version: m.version, enabled: prev.enabled !== false } });
-          _laGpuLast = null;
-          finish(null, localAiGpuStatus());
-          return;
-        }
-        var f = files[i];
-        if (f._done) { next(); return; }
-        var gzf = { name: f.name + ".gz", size: f.gz.size, sha256: f.gz.sha256, urls: f.urls, exec: false };
-        _laFetchFile(gzf, dir, state, function (delta) { doneBytes += delta; report(f.name); }, function (err2) {
-          if (err2) { finish(err2); return; }
-          report(f.name);
-          _laGunzip(_lapath.join(dir, gzf.name), _lapath.join(dir, f.name), f, function (err3) {
-            if (err3) { finish(err3); return; }
-            next();
-          });
+  });
+}
+
+function _laFetchGzGroup(files, dir, state, onProgress, cb) {
+  var total = files.reduce(function (a, f) { return a + f.gz.size; }, 0);
+  var unpacked = files.reduce(function (a, f) { return a + f.size; }, 0);
+  var doneBytes = 0, t0 = Date.now(), startBytes = 0;
+  files.forEach(function (f) {
+    var full = _lapath.join(dir, f.name);
+    f._done = false;
+    try { if (_lafs.statSync(full).size === f.size) { f._done = true; doneBytes += f.gz.size; return; } } catch (e) {}
+    try { doneBytes += Math.min(f.gz.size, _lafs.statSync(full + ".gz.part").size); } catch (e) {}
+  });
+  startBytes = doneBytes;
+  localAiFreeSpace(dir, function (free) {
+    var need = unpacked + total - doneBytes;
+    if (free !== null && free < need + LOCAL_AI_SPACE_MARGIN) {
+      cb(Object.assign(new Error("Not enough free space: " + localAiFormatBytes(need) + " needed, " + localAiFormatBytes(free) + " free."), { code: "no_space" }));
+      return;
+    }
+    function report(name) {
+      var secs = (Date.now() - t0) / 1000;
+      if (onProgress) onProgress({ done: doneBytes, total: total, file: name, speed: secs > 1 ? (doneBytes - startBytes) / secs : 0 });
+    }
+    var i = -1;
+    (function next() {
+      if (state.cancelled) { cb(Object.assign(new Error("Download cancelled."), { code: "cancelled" })); return; }
+      i++;
+      if (i >= files.length) { cb(null); return; }
+      var f = files[i];
+      if (f._done) { next(); return; }
+      var gzf = { name: f.name + ".gz", size: f.gz.size, sha256: f.gz.sha256, urls: f.urls, exec: false };
+      _laFetchFile(gzf, dir, state, function (delta) { doneBytes += delta; report(f.name); }, function (err2) {
+        if (err2) { cb(err2); return; }
+        report(f.name);
+        _laGunzip(_lapath.join(dir, gzf.name), _lapath.join(dir, f.name), f, function (err3) {
+          if (err3) { cb(err3); return; }
+          next();
         });
-      })();
-    });
+      });
+    })();
   });
 }
 
@@ -546,14 +553,176 @@ function localAiIsDownloading() { return !!_laDownload; }
 
 function localAiRemove() {
   var s = localAiSettings();
+  var keep = {};
+  if (s.vt && s.vt.dir === s.dir) (s.vt.files || []).forEach(function (f) { keep[f.name] = true; });
   if (s.dir) {
     (s.files || []).forEach(function (f) {
+      if (keep[f.name]) return;
       ["", ".part"].forEach(function (ext) { try { _lafs.unlinkSync(_lapath.join(s.dir, f.name + ext)); } catch (e) {} });
     });
     try { if (!_lafs.readdirSync(s.dir).length) _lafs.rmdirSync(s.dir); } catch (e) {}
   }
   try { localAiRemoveGpu(); } catch (e) {}
   _laSaveSettings({ dir: "", files: [], version: "", model: null, gpu: null });
+}
+
+function _laVtFiles(m) {
+  var key = localAiPlatformKey();
+  return (m.files.common || []).filter(function (f) { return f && f.name !== _LA_V1_MODEL; }).concat(m.files[key] || [])
+    .filter(_laValidFile).map(function (f) { return { name: f.name, size: f.size, sha256: f.sha256, urls: f.urls, exec: !!f.exec }; });
+}
+
+function _laFilesPresent(dir, files) {
+  return !!dir && !!(files && files.length) && files.every(function (f) {
+    try { return _lafs.statSync(_lapath.join(dir, f.name)).size === f.size; } catch (e) { return false; }
+  });
+}
+
+function localAiVoiceTimingDir() {
+  var s = localAiSettings();
+  var full = localAiStatus();
+  if (full.installed && _lafs.existsSync(_lapath.join(full.dir, "ggml-silero-v5.1.2.bin")) && _lafs.existsSync(_laBin(full.dir, "whisper-vad-speech-segments"))) return full.dir;
+  if (s.vt && _laFilesPresent(s.vt.dir, s.vt.files) && _lafs.existsSync(_laBin(s.vt.dir, "whisper-vad-speech-segments"))) return s.vt.dir;
+  return "";
+}
+function localAiVoiceTimingReady() { return !!localAiVoiceTimingDir(); }
+
+var LOCAL_AI_SPK_DIR = "speakers";
+var LOCAL_AI_SPK_EXE = "sherpa-onnx-offline-speaker-diarization";
+var LOCAL_AI_SPK_SEG = "pyannote-segmentation-3.0.int8.onnx";
+var LOCAL_AI_SPK_EMB = "3dspeaker-campplus-zh-en-advanced.onnx";
+
+function localAiSpeakerFiles(m) {
+  if (_laos.platform() !== "win32") return [];
+  return _laGzFiles(m && m.files && m.files.win_diar);
+}
+function localAiSpeakersDir() {
+  var s = localAiSettings();
+  if (!s.spk || !_laFilesPresent(s.spk.dir, s.spk.files)) return "";
+  return _lafs.existsSync(_laBin(s.spk.dir, LOCAL_AI_SPK_EXE)) ? s.spk.dir : "";
+}
+function localAiSpeakersReady() { return !!localAiSpeakersDir(); }
+function localAiSpeakersSupported() { return _laos.platform() === "win32"; }
+function localAiVoiceDetectionReady() {
+  return localAiVoiceTimingReady() && (!localAiSpeakersSupported() || localAiSpeakersReady());
+}
+function _laVoiceNeeds(m) {
+  var vt = localAiVoiceTimingReady() ? [] : _laVtFiles(m);
+  var spk = localAiSpeakersReady() ? [] : localAiSpeakerFiles(m);
+  return { vt: vt, spk: spk, size: vt.reduce(function (a, f) { return a + f.size; }, 0) + spk.reduce(function (a, f) { return a + f.gz.size; }, 0) };
+}
+function localAiVoiceTimingSize(m) { return _laVoiceNeeds(m).size; }
+
+function localAiInstallVoiceTiming(opts, done) {
+  opts = opts || {};
+  if (_laDownload) { done(new Error("A download is already running.")); return; }
+  if (!localAiPlatformKey()) { done(new Error("Voice detection works on macOS and Windows only.")); return; }
+  var cur = localAiSettings();
+  var dir = cur.dir || (cur.vt && cur.vt.dir) || localAiFolderFor(opts.dir || localAiDefaultDir());
+  var state = _laDownload = { cancelled: false, req: null };
+  function finish(err, st) { _laDownload = null; done(err, st); }
+  localAiFetchManifest(function (err, m) {
+    if (err) { finish(err); return; }
+    var need = _laVoiceNeeds(m), files = need.vt;
+    if (files.length && !files.some(function (f) { return /^whisper-vad-speech-segments/.test(f.name); })) { finish(new Error("Voice detection isn't available for this computer yet.")); return; }
+    try { _laMkdirp(dir); } catch (e) { finish(new Error("Can't create the folder " + dir + " (" + e.message + ").")); return; }
+    var total = need.size, doneBytes = 0;
+    files.forEach(function (f) {
+      try { if (_lafs.statSync(_lapath.join(dir, f.name)).size === f.size) { doneBytes += f.size; f._done = true; } } catch (e) {}
+    });
+    var i = -1, t0 = Date.now(), startBytes = doneBytes;
+    function progress(name) {
+      var secs = (Date.now() - t0) / 1000;
+      if (opts.onProgress) opts.onProgress({ done: doneBytes, total: total, file: name, speed: secs > 1 ? (doneBytes - startBytes) / secs : 0 });
+    }
+    function speakers() {
+      if (!need.spk.length) { finish(null, { dir: dir }); return; }
+      var sdir = _lapath.join(dir, LOCAL_AI_SPK_DIR), base = doneBytes;
+      try { _laMkdirp(sdir); } catch (e) { finish(e); return; }
+      _laFetchGzGroup(need.spk, sdir, state, function (p) { doneBytes = base + p.done; progress(p.file); }, function (err3) {
+        if (err3) { finish(err3); return; }
+        _laSaveSettings({ spk: { dir: sdir, version: m.version, files: need.spk.map(function (f) { return { name: f.name, size: f.size, sha256: f.sha256 }; }) } });
+        finish(null, { dir: dir });
+      });
+    }
+    (function next() {
+      if (state.cancelled) { finish(Object.assign(new Error("Download cancelled."), { code: "cancelled" })); return; }
+      i++;
+      if (i >= files.length) {
+        if (files.length) _laSaveSettings({ vt: { dir: dir, version: m.version, files: files.map(function (f) { return { name: f.name, size: f.size, sha256: f.sha256, exec: !!f.exec }; }), installedAt: Date.now() } });
+        speakers();
+        return;
+      }
+      var f = files[i];
+      if (f._done) { next(); return; }
+      _laFetchFile(f, dir, state, function (delta) { doneBytes += delta; progress(f.name); }, function (err2) { if (err2) { finish(err2); return; } next(); });
+    })();
+  });
+}
+
+function localAiRemoveVoiceTiming() {
+  var s = localAiSettings();
+  if (s.spk && s.spk.dir) {
+    (s.spk.files || []).forEach(function (f) {
+      ["", ".part", ".gz", ".gz.part"].forEach(function (ext) { try { _lafs.unlinkSync(_lapath.join(s.spk.dir, f.name + ext)); } catch (e) {} });
+    });
+    try { if (!_lafs.readdirSync(s.spk.dir).length) _lafs.rmdirSync(s.spk.dir); } catch (e) {}
+    _laSaveSettings({ spk: null });
+  }
+  if (!s.vt) return;
+  var keep = {};
+  if (s.dir === s.vt.dir) (s.files || []).forEach(function (f) { keep[f.name] = true; });
+  (s.vt.files || []).forEach(function (f) {
+    if (keep[f.name]) return;
+    ["", ".part"].forEach(function (ext) { try { _lafs.unlinkSync(_lapath.join(s.vt.dir, f.name + ext)); } catch (e) {} });
+  });
+  try { if (!_lafs.readdirSync(s.vt.dir).length) _lafs.rmdirSync(s.vt.dir); } catch (e) {}
+  _laSaveSettings({ vt: null });
+}
+
+function _laSpeakers(dir, wav, cb) {
+  var threads = Math.max(1, Math.min(4, (_laos.cpus() || []).length || 1));
+  var args = ["--segmentation.pyannote-model=" + _lapath.join(dir, LOCAL_AI_SPK_SEG), "--embedding.model=" + _lapath.join(dir, LOCAL_AI_SPK_EMB),
+    "--clustering.cluster-threshold=0.5", "--min-duration-on=0.2", "--min-duration-off=0.3", "--segmentation.num-threads=" + threads, "--embedding.num-threads=" + threads, wav];
+  _laRun(_laBin(dir, LOCAL_AI_SPK_EXE), args, dir, null, function (err, out, se) {
+    if (err) { cb(err); return; }
+    var turns = [], ids = {}, n = 0, m, re = /^\s*([\d.]+)\s+--\s+([\d.]+)\s+(speaker_\d+)\s*$/gm, all = String(out) + "\n" + String(se);
+    while ((m = re.exec(all))) {
+      if (!ids[m[3]]) ids[m[3]] = "S" + (++n);
+      var s0 = +m[1], e0 = +m[2];
+      if (e0 > s0) turns.push({ s: s0, e: e0, spk: ids[m[3]] });
+    }
+    turns.sort(function (a, b) { return a.s - b.s; });
+    cb(null, turns);
+  });
+}
+
+function localAiVoiceInfo(wav, cb, keepWav) {
+  var vdir = localAiVoiceTimingDir(), sdir = localAiSpeakersDir();
+  if (!vdir && !sdir) { cb(null, { spans: null, turns: null }); return; }
+  var tmp = _lapath.join(_laos.tmpdir(), "upasirasi_vt_" + Date.now() + ".wav");
+  try { _laConvertTo16k(wav, tmp); } catch (e) { cb(e); return; }
+  _laCancelled = false;
+  var info = { spans: null, turns: null, errors: [], wav16: keepWav ? tmp : null };
+  function done() { if (!keepWav) { try { _lafs.unlinkSync(tmp); } catch (e) {} } cb(null, info); }
+  function spk() {
+    if (!sdir) { done(); return; }
+    _laSpeakers(sdir, tmp, function (err, turns) {
+      if (err) { if (err.code === "cancelled") { try { _lafs.unlinkSync(tmp); } catch (e) {} cb(err); return; } info.errors.push("speakers: " + err.message); }
+      else info.turns = turns;
+      done();
+    });
+  }
+  if (!vdir) { spk(); return; }
+  _laVad(vdir, tmp, function (err, segs) {
+    if (err) { if (err.code === "cancelled") { try { _lafs.unlinkSync(tmp); } catch (e) {} cb(err); return; } info.errors.push("timing: " + err.message); }
+    else info.spans = segs || [];
+    spk();
+  }, { vt: 0.5, vsd: 250, vmsd: 100, vp: 30 });
+}
+
+function localAiSpeechSpans(wav, cb) {
+  localAiVoiceInfo(wav, function (err, info) { cb(err, info ? info.spans : null); });
 }
 
 function _laReadWavInfo(fd) {
@@ -692,9 +861,10 @@ function _laRun(bin, args, cwd, onLine, cb) {
   });
 }
 
-function _laVad(dir, wav, cb) {
+function _laVad(dir, wav, cb, tune) {
+  tune = tune || {};
   var args = ["-vm", _lapath.join(dir, "ggml-silero-v5.1.2.bin"), "-f", wav,
-    "-vt", "0.5", "-vsd", "250", "-vmsd", "6", "-vp", "120"];
+    "-vt", String(tune.vt || 0.5), "-vsd", String(tune.vsd || 250), "-vmsd", String(tune.vmsd || 6), "-vp", String(tune.vp || 120)];
   _laRun(_laBin(dir, "whisper-vad-speech-segments"), args, dir, null, function (err, out, se) {
     if (err) { cb(err); return; }
     if (/unknown argument|usage:/i.test(String(se)) && !/Speech segment/.test(String(out))) { cb(new Error("The speech detector rejected its options.")); return; }

@@ -11,7 +11,7 @@ trap 'rm -rf "$work"' EXIT
 
 cd "$root"
 find . -type f \
-  ! -path './installer/*' ! -path './dist/*' ! -path './local-ai/*' \
+  ! -path './installer/*' ! -path './dist/*' ! -path './local-ai/*' ! -path './docs/*' \
   ! -path './.git*' ! -path './install.ps1' ! -path './install.sh' ! -name '.debug' ! -name '*.md' \
   | sed 's#^\./##' | LC_ALL=C sort > "$work/files.txt"
 count="$(wc -l < "$work/files.txt" | tr -d ' ')"
