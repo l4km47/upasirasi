@@ -3580,7 +3580,11 @@ function renderUpdateStatus(res) {
   $("updateAvailableBanner").style.display = on ? "flex" : "none";
   $("updateVersionLabel").textContent = "Update available: v" + res.remoteVersion;
   $("updateNotes").textContent = res.notes || "";
-  $("downloadUpdateBtn").style.display = on ? "" : "none";
+  var dl = $("downloadUpdateBtn");
+  dl.style.display = on ? "" : "none";
+  dl.disabled = false;
+  dl.textContent = res.setup && res.sums ? "Download and install" : "Open download page";
+  if (on && res.setup && res.setup.size) $("updateVersionLabel").textContent += " (" + (res.setup.size / 1048576).toFixed(1) + " MB)";
   ["homeUpdateDot", "settingsUpdateDot"].forEach(function (id) { var d = $(id); if (d) d.style.display = on ? "" : "none"; });
 }
 
@@ -3594,15 +3598,51 @@ function handleCheckUpdate() {
     function (err) {
       btn.disabled = false;
       $("updateStatus").textContent = "Couldn't reach GitHub.";
-      $("updateErrorBanner").style.display = "flex";
-      $("updateErrorMsg").textContent = err.message;
+      showUpdateError("Update check failed", err.message);
     }
   );
 }
 
+function showUpdateError(title, msg) {
+  $("updateErrorTitle").textContent = title;
+  $("updateErrorMsg").textContent = msg;
+  $("updateErrorBanner").style.display = "flex";
+}
+
 function handleDownloadUpdate() {
-  var url = (_lastUpdateCheck && _lastUpdateCheck.url) || "https://github.com/" + UPDATE_REPO + "/releases";
-  cs.openURLInDefaultBrowser(url);
+  var res = _lastUpdateCheck, btn = $("downloadUpdateBtn"), st = $("updateStatus");
+  var page = (res && res.url) || "https://github.com/" + UPDATE_REPO + "/releases";
+  $("updateErrorBanner").style.display = "none";
+  if (!res || !res.setup || !res.sums) {
+    try { cs.openURLInDefaultBrowser(page); } catch (e) {}
+    st.textContent = "Opened the download page in your browser: " + page;
+    return;
+  }
+  btn.disabled = true;
+  var label = "Downloading v" + res.remoteVersion + "… ";
+  st.textContent = label;
+  downloadUpdate(res, function (got, total) {
+    st.textContent = label + (total ? Math.min(100, Math.floor(got * 100 / total)) + "%" : (got / 1048576).toFixed(1) + " MB");
+  }, function (err, file) {
+    if (err) {
+      btn.disabled = false;
+      st.textContent = "The update didn't download.";
+      showUpdateError("Download failed", err.message + " You can also download it from " + page);
+      return;
+    }
+    st.textContent = "Checksum OK. Starting the installer…";
+    runInstaller(file, function (e2) {
+      btn.disabled = false;
+      if (e2) {
+        st.textContent = "The installer didn't start.";
+        showUpdateError("Install failed", "Couldn't start the installer (" + e2.message + "). It's saved at " + file + ". Run it from there.");
+        return;
+      }
+      st.textContent = "The installer is open. When it finishes, " + (HOST.isResolve
+        ? "close this window and open Upasirasi again from Workspace > Workflow Integrations."
+        : "close and reopen Premiere Pro.");
+    });
+  });
 }
 
 var IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");

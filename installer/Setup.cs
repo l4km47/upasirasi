@@ -181,8 +181,20 @@ namespace UpasirasiSetup
             Directory.CreateDirectory(ResolveDest);
             Extract(ResolveDest, true, progress);
             var node = Path.Combine(ResolveDest, "WorkflowIntegration.node");
+            if (SameFile(mod, node)) return;
             if (File.Exists(node)) File.SetAttributes(node, FileAttributes.Normal);
-            File.Copy(mod, node, true);
+            try { File.Copy(mod, node, true); }
+            catch (IOException) { throw new InvalidOperationException("DaVinci Resolve is using the plugin. Close DaVinci Resolve and run the installer again."); }
+        }
+
+        static bool SameFile(string a, string b)
+        {
+            if (!File.Exists(a) || !File.Exists(b)) return false;
+            if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            using (var fa = File.OpenRead(a))
+            using (var fb = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                return sha.ComputeHash(fa).SequenceEqual(sha.ComputeHash(fb));
         }
 
         public static void InstallResolve(Action<double> progress)

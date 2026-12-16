@@ -36,7 +36,9 @@
       default: return pluginRoot;
     }
   };
-  ResolveCSInterface.prototype.openURLInDefaultBrowser = function (u) { electron.shell.openExternal(u); };
+  ResolveCSInterface.prototype.openURLInDefaultBrowser = function (u) {
+    try { var p = electron.shell.openExternal(u); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  };
   ResolveCSInterface.prototype.getHostEnvironment = function () {
 
     return { appSkinInfo: { panelBackgroundColor: { color: { red: 40, green: 40, blue: 46, alpha: 255 } } }, appName: "RSLV" };
