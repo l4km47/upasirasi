@@ -145,26 +145,121 @@
     try { return p.GetCurrentRenderFormatAndCodec() || null; } catch (e) { return null; }
   }
 
-  function setWavFormat(p) {
-    var formats = dictPairs((function () { try { return p.GetRenderFormats(); } catch (e) { return {}; } })());
+  function callDict(fn) {
+    try { return dictPairs(fn()); } catch (e) { return []; }
+  }
+
+  function tryWavPairs(p) {
+    var formats = callDict(function () { return p.GetRenderFormats(); });
     var wavFormats = uniq(formats.filter(function (f) { return /wav/i.test(f[0] + " " + f[1]); })
-      .reduce(function (a, f) { return a.concat([f[1], f[0]]); }, []).concat(["wav", "Wave", "WAV"]));
+      .reduce(function (a, f) { return a.concat([f[1], f[0]]); }, []).concat(["wav", "Wave"]));
     for (var i = 0; i < wavFormats.length; i++) {
       var fmt = wavFormats[i];
-      var codecs = dictPairs((function () { try { return p.GetRenderCodecs(fmt); } catch (e) { return {}; } })());
-      var pcm = codecs.filter(function (c) { return /pcm/i.test(c[0] + " " + c[1]); });
-      var codecNames = uniq(pcm.reduce(function (a, c) { return a.concat([c[1], c[0]]); }, [])
-        .concat(codecs.map(function (c) { return c[1]; }), ["LinearPCM", "lpcm", "Linear PCM"]));
-      for (var j = 0; j < codecNames.length; j++) {
+      var codecs = callDict(function () { return p.GetRenderCodecs(fmt); })
+        .concat(callDict(function () { return p.GetAudioRenderCodecs(fmt); }));
+      var names = uniq(codecs.filter(function (c) { return /pcm/i.test(c[0] + " " + c[1]); })
+        .reduce(function (a, c) { return a.concat([c[1], c[0]]); }, [])
+        .concat(codecs.map(function (c) { return c[1]; }), ["LinearPCM", "lpcm"]));
+      names.push("");
+      for (var j = 0; j < names.length; j++) {
         var ok = false;
-        try { ok = p.SetCurrentRenderFormatAndCodec(fmt, codecNames[j]); } catch (e) {}
-        if (ok) return { ok: true };
+        try { ok = p.SetCurrentRenderFormatAndCodec(fmt, names[j]); } catch (e) {}
+        if (ok || isWav(currentFormat(p))) return true;
       }
     }
-    if (isWav(currentFormat(p))) return { ok: true };
-    try { p.LoadRenderPreset("Audio Only"); } catch (e) {}
-    if (isWav(currentFormat(p))) return { ok: true };
-    return { ok: false, offered: formats.map(function (f) { return f[0]; }).join(", ") };
+    return false;
+  }
+
+  function tryAudioFormatSetting(p) {
+    var codecs = callDict(function () { return p.GetAudioRenderCodecs("wav"); });
+    var names = uniq(codecs.map(function (c) { return c[1]; }).concat(["lpcm", "LinearPCM"]));
+    for (var i = 0; i < names.length; i++) {
+      try { p.SetRenderSettings({ AudioFormat: "wav", AudioCodec: names[i] }); } catch (e) {}
+      if (isWav(currentFormat(p))) return true;
+    }
+    return false;
+  }
+
+  function tryAudioPreset(p) {
+    var list = [];
+    try { list = arr(p.GetRenderPresetList()); } catch (e) {}
+    var names = uniq(["Audio Only"].concat(list.filter(function (n) { return /audio|udio|аудио|音频|オーディオ/i.test(String(n)); })));
+    for (var i = 0; i < names.length; i++) {
+      var ok = false;
+      try { ok = p.LoadRenderPreset(names[i]); } catch (e) {}
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  function ensureAudioContainer(p) {
+    var cur = currentFormat(p) || {};
+    if (/^(wav|wave|mov|mp4|mxf|mkv|avi)$/i.test(String(cur.format || ""))) return;
+    var codecs = callDict(function () { return p.GetRenderCodecs("mov"); });
+    var names = uniq(codecs.map(function (c) { return c[1]; }).concat(["H264", "ProRes422"]));
+    for (var i = 0; i < names.length; i++) {
+      var ok = false;
+      try { ok = p.SetCurrentRenderFormatAndCodec("mov", names[i]); } catch (e) {}
+      if (ok) return;
+    }
+  }
+
+  function audioOnly(p) {
+    try { p.SetRenderSettings({ ExportVideo: false, ExportAudio: true }); } catch (e) {}
+  }
+
+  function prepareAudioRender(p) {
+    audioOnly(p);
+    if (tryWavPairs(p)) return true;
+    if (tryAudioFormatSetting(p)) return true;
+    if (tryAudioPreset(p)) {
+      audioOnly(p);
+      if (isWav(currentFormat(p)) || tryAudioFormatSetting(p)) return true;
+    }
+    ensureAudioContainer(p);
+    audioOnly(p);
+    return isWav(currentFormat(p));
+  }
+
+  function findRendered(dir, base) {
+    try {
+      return _fs.readdirSync(dir)
+        .filter(function (f) { return f.indexOf(base) === 0 && !/\.(part|tmp)$/i.test(f); })
+        .map(function (f) { return _path.join(dir, f); })
+        .filter(function (f) { try { return _fs.statSync(f).isFile() && _fs.statSync(f).size > 44; } catch (e) { return false; } })
+        .sort(function (a, b) { return _fs.statSync(b).mtimeMs - _fs.statSync(a).mtimeMs; })[0] || null;
+    } catch (e) { return null; }
+  }
+
+  async function convertToWav(src, dest) {
+    var data = _fs.readFileSync(src);
+    var ab = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    var Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!Ctx) throw new Error("this window can't decode audio");
+    var rate = 16000;
+    var audio = await new Ctx(1, 1, rate).decodeAudioData(ab);
+    var n = audio.length, ch = audio.numberOfChannels, chans = [];
+    for (var c = 0; c < ch; c++) chans.push(audio.getChannelData(c));
+    var out = Buffer.alloc(44 + n * 2);
+    out.write("RIFF", 0); out.writeUInt32LE(36 + n * 2, 4); out.write("WAVE", 8);
+    out.write("fmt ", 12); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22);
+    out.writeUInt32LE(rate, 24); out.writeUInt32LE(rate * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34);
+    out.write("data", 36); out.writeUInt32LE(n * 2, 40);
+    for (var i = 0; i < n; i++) {
+      var v = 0;
+      for (var k = 0; k < ch; k++) v += chans[k][i];
+      v = Math.max(-1, Math.min(1, v / ch));
+      out.writeInt16LE(Math.round(v * 32767), 44 + i * 2);
+    }
+    _fs.writeFileSync(dest, out);
+  }
+
+  function isWavFile(f) {
+    try {
+      var fd = _fs.openSync(f, "r"), b = Buffer.alloc(12);
+      _fs.readSync(fd, b, 0, 12, 0); _fs.closeSync(fd);
+      return b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WAVE";
+    } catch (e) { return false; }
   }
 
   async function renderAudio(outputPath, trackIndex, startSec, endSec) {
@@ -177,13 +272,12 @@
     var ranged = typeof startSec === "number" && typeof endSec === "number" && endSec > startSec;
 
     try { p.SetCurrentRenderMode(1); } catch (e) {}
-    try { p.SetRenderSettings({ ExportVideo: false, ExportAudio: true }); } catch (e) {}
-    var fmt = setWavFormat(p);
-    if (!fmt.ok) {
-      return fail("RENDER_FORMAT", "Resolve wouldn't switch the render to WAV audio." +
-        (fmt.offered ? " Formats it offered: " + fmt.offered + "." : "") +
-        " On the Deliver page, untick Export Video, set Format to Wave and Codec to Linear PCM, then try again.");
-    }
+    var before = currentFormat(p);
+    prepareAudioRender(p);
+    try {
+      _fs.readdirSync(dir).filter(function (f) { return f.indexOf(base) === 0; })
+        .forEach(function (f) { try { _fs.unlinkSync(_path.join(dir, f)); } catch (e) {} });
+    } catch (e) {}
 
     var rs = {
       SelectAllFrames: !ranged, TargetDir: dir, CustomName: base, UseUniqueFilenames: false,
@@ -237,17 +331,21 @@
     } finally {
       restore.forEach(function (t) { try { tl.SetTrackEnable("audio", t.i, t.was); } catch (e) {} });
       if (jobId) { try { p.DeleteRenderJob(jobId); } catch (e) {} }
+      if (before && before.format && !isWav(before)) {
+        try { p.SetCurrentRenderFormatAndCodec(before.format, before.codec); } catch (e) {}
+        try { p.SetRenderSettings({ ExportVideo: true, ExportAudio: true }); } catch (e) {}
+      }
     }
     if (result) return result;
 
-    var found = null;
-    try {
-      var cand = _fs.readdirSync(dir).filter(function (f) { return f.indexOf(base) === 0 && /\.wav$/i.test(f); })
-        .map(function (f) { return _path.join(dir, f); })
-        .sort(function (a, b) { return _fs.statSync(b).mtimeMs - _fs.statSync(a).mtimeMs; });
-      found = cand[0] || null;
-    } catch (e) {}
-    if (!found || _fs.statSync(found).size === 0) return fail("EXPORT_EMPTY", "The render finished but produced no audio. Check that the timeline has audio on an enabled track.");
+    var found = findRendered(dir, base);
+    if (!found) return fail("EXPORT_EMPTY", "The render finished but produced no audio. Check that the timeline has audio on an enabled track.");
+    if (!isWavFile(found)) {
+      try { await convertToWav(found, outputPath); }
+      catch (e) { return fail("EXPORT_CONVERT", "Resolve rendered " + _path.extname(found) + " audio and it couldn't be converted to WAV (" + (e && e.message || e) + "). The file is at " + found); }
+      try { _fs.unlinkSync(found); } catch (e) {}
+      return { ok: true, path: outputPath, usedInOut: ranged };
+    }
     if (_path.resolve(found) !== _path.resolve(outputPath)) { try { _fs.renameSync(found, outputPath); } catch (e) { outputPath = found; } }
     return { ok: true, path: outputPath, usedInOut: ranged };
   }
