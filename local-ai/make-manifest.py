@@ -12,6 +12,12 @@ mirrors = {
     "31cd2b148cbc883e842a42754952a20068b2df70c9230721bfdf197add5fbda8": [
         "https://huggingface.co/ceylonailabs/whisper-small-sinhala-ggml/resolve/main/ggml-small-sinhala-q8_0.bin"
     ],
+    "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f": [
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin"
+    ],
+    "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2": [
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"
+    ],
 }
 
 
@@ -30,6 +36,26 @@ def entry(folder, name, exe=False):
     }
 
 
+def cuda_files():
+    path = os.path.join(src, "win_cuda")
+    meta_path = os.path.join(path, "files.json")
+    if not os.path.isfile(meta_path):
+        return []
+    meta = json.load(open(meta_path, encoding="utf-8"))
+    out = []
+    for name in sorted(meta):
+        gz = entry("win_cuda", name + ".gz")
+        out.append({
+            "name": name,
+            "size": meta[name]["size"],
+            "sha256": meta[name]["sha256"],
+            "exec": False,
+            "gz": {"size": gz["size"], "sha256": gz["sha256"]},
+            "urls": gz["urls"],
+        })
+    return out
+
+
 def folder(name, exe=False):
     path = os.path.join(src, name)
     if not os.path.isdir(path):
@@ -45,19 +71,40 @@ manifest = {
         "common": folder("common"),
         "mac": folder("mac", True),
         "win": folder("win"),
+        "win_cuda": cuda_files(),
     },
     "models": [
         {
             "id": "standard",
-            "label": "Standard",
-            "note": "Recommended. Same accuracy in tests, smaller and lighter.",
+            "label": "Sinhala",
+            "note": "Recommended for Sinhala. Fine-tuned for Sinhala speech, small and light.",
+            "languages": "si",
+            "dtw": "small",
             "file": entry("models", "ggml-si-small-q8_0.bin"),
         },
         {
             "id": "hq",
-            "label": "High quality",
-            "note": "Full-precision version of the same model. Larger download, uses more memory.",
+            "label": "Sinhala, full precision",
+            "note": "Full-precision version of the Sinhala model. Larger download, uses more memory.",
+            "languages": "si",
+            "dtw": "small",
             "file": entry("models", "ggml-si-small-f16.bin"),
+        },
+        {
+            "id": "multi-small",
+            "label": "Any language, fast",
+            "note": "OpenAI Whisper small. Around 100 languages, quick on most computers. Weaker on Sinhala than the Sinhala model.",
+            "languages": "*",
+            "dtw": "small",
+            "file": entry("models", "ggml-small-q8_0.bin"),
+        },
+        {
+            "id": "multi-turbo",
+            "label": "Any language, best",
+            "note": "OpenAI Whisper large-v3-turbo. Best accuracy for most languages, needs a faster computer.",
+            "languages": "*",
+            "dtw": "large.v3.turbo",
+            "file": entry("models", "ggml-large-v3-turbo-q5_0.bin"),
         },
     ],
 }

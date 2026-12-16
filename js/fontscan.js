@@ -27,8 +27,34 @@ function _fontDirs() {
   return dirs;
 }
 
+function _fontRegistryFiles() {
+  if (_fsproc.platform === "darwin") return [];
+  var cp, out = [], win = _fsproc.env.WINDIR || "C:\\Windows";
+  try { cp = cep_node.require("child_process"); } catch (e) { return out; }
+  ["HKLM", "HKCU"].forEach(function (hive) {
+    var text = "";
+    try {
+      text = cp.execFileSync("reg", ["query", hive + "\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts"],
+        { encoding: "utf8", windowsHide: true, timeout: 8000 });
+    } catch (e) { return; }
+    text.split(/\r?\n/).forEach(function (line) {
+      var m = line.match(/^\s+.+?\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/);
+      if (!m) return;
+      var f = m[1].replace(/%([^%]+)%/g, function (a, k) { return _fsproc.env[k] || a; });
+      out.push(/^[a-z]:[\\\/]|^\\\\/i.test(f) ? f : _fspath.join(win, "Fonts", f));
+    });
+  });
+  return out;
+}
+
 function _fontFiles() {
-  var out = [];
+  var out = [], seen = {};
+  var add = function (p, st) {
+    var k = p.toLowerCase();
+    if (seen[k] || !/\.(ttf|otf|ttc|otc)$/i.test(p) || st.size <= 1000) return;
+    seen[k] = true;
+    out.push({ path: p, size: st.size, mtime: st.mtimeMs });
+  };
   var walk = function (dir, depth) {
     var names;
     try { names = _fsfs.readdirSync(dir); } catch (e) { return; }
@@ -36,10 +62,13 @@ function _fontFiles() {
       var p = _fspath.join(dir, n), st;
       try { st = _fsfs.statSync(p); } catch (e) { return; }
       if (st.isDirectory()) { if (depth > 0) walk(p, depth - 1); return; }
-      if (/\.(ttf|otf|ttc|otc)$/i.test(n) && st.size > 1000) out.push({ path: p, size: st.size, mtime: st.mtimeMs });
+      add(p, st);
     });
   };
   _fontDirs().forEach(function (d) { walk(d.dir, d.depth); });
+  _fontRegistryFiles().forEach(function (p) {
+    try { var st = _fsfs.statSync(p); if (st.isFile()) add(p, st); } catch (e) {}
+  });
   return out;
 }
 

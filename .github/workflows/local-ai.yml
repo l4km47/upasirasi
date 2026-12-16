@@ -13,6 +13,7 @@ env:
   MODEL_REPO: SinhaSpeech/whisper-small-sinhala-run12-best
   MODEL_REV: 96eac6280bc937432db4b58c5ec2641826732552
   OPENAI_WHISPER_REV: 86098128c0b4f24f0e2aa2994de830614b474227
+  GGML_MODELS_REV: 5359861c739e955e79d9a303bcbc70fb988958b1
   RELEASE_TAG: local-ai
 
 jobs:
@@ -29,6 +30,29 @@ jobs:
           done
           cp w/Release/ggml-cpu-*.dll out/win/
           ls -l out/win
+
+      - name: Take the official CUDA build
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o c.zip "https://github.com/ggml-org/whisper.cpp/releases/download/$WHISPER_TAG/whisper-cublas-12.4.0-bin-x64.zip"
+          unzip -q c.zip -d c
+          mkdir -p cuda out/win_cuda
+          for f in ggml.dll ggml-base.dll ggml-cuda.dll whisper.dll whisper-cli.exe cudart64_12.dll cublas64_12.dll cublasLt64_12.dll; do
+            cp "c/Release/$f" cuda/
+          done
+          cp c/Release/ggml-cpu-*.dll cuda/
+          python3 - <<'PY'
+          import hashlib, json, os
+          out = {}
+          for n in sorted(os.listdir("cuda")):
+              h = hashlib.sha256()
+              with open(os.path.join("cuda", n), "rb") as f:
+                  for b in iter(lambda: f.read(1 << 20), b""):
+                      h.update(b)
+              out[n] = {"size": os.path.getsize(os.path.join("cuda", n)), "sha256": h.hexdigest()}
+          json.dump(out, open("out/win_cuda/files.json", "w"), indent=1)
+          PY
+          for f in cuda/*; do gzip -9 -n -c "$f" > "out/win_cuda/$(basename "$f").gz"; done
+          ls -l out/win_cuda
 
       - uses: actions/upload-artifact@v4
         with:
@@ -66,6 +90,13 @@ jobs:
           mv conv/ggml-model.bin out/models/ggml-si-small-f16.bin
           ./build/bin/whisper-quantize out/models/ggml-si-small-f16.bin out/models/ggml-si-small-q8_0.bin q8_0
           curl -fsSL --retry 5 --retry-all-errors -o out/common/ggml-silero-v5.1.2.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+          for f in ggml-small-q8_0.bin ggml-large-v3-turbo-q5_0.bin; do
+            curl -fsSL --retry 5 --retry-all-errors -C - -o "out/models/$f" "https://huggingface.co/ggerganov/whisper.cpp/resolve/$GGML_MODELS_REV/$f"
+          done
+          printf '%s  %s\n' \
+            49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f out/models/ggml-small-q8_0.bin \
+            394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2 out/models/ggml-large-v3-turbo-q5_0.bin \
+            | sha256sum -c -
           cp repo/local-ai/THIRD-PARTY-LICENSES.txt out/common/
           ls -l out/*
 
@@ -101,5 +132,5 @@ jobs:
               --notes "Files the panel downloads for offline transcription. Rebuilt from public sources by .github/workflows/local-ai.yml."
           fi
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            files/common/* files/win/* files/models/*
+            files/common/* files/win/* files/win_cuda/*.gz files/models/*
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber files/manifest.json

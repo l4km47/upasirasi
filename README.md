@@ -36,6 +36,8 @@ Then restart the app and open:
 - Premiere Pro: Window > Extensions > Upasirasi
 - DaVinci Resolve: Workspace > Workflow Integrations > Upasirasi
 
+The first time it opens, the setup guide walks you through the API keys, the offline model and the GPU speed-up, with download sizes and times. Open it again from the ... menu > Setup guide.
+
 To uninstall: Settings > Apps on Windows. On macOS:
 
 ```sh
@@ -46,7 +48,16 @@ curl -fsSL https://raw.githubusercontent.com/l4km47/upasirasi/main/install.sh | 
 
 - Windows 10/11 or macOS 11+
 - Premiere Pro 2019 or newer, or DaVinci Resolve Studio 18 or newer (the free Resolve can't run plugins)
-- A Gemini or ElevenLabs API key, or the offline model (download it in Settings)
+- A Gemini or ElevenLabs API key, or the offline model (download it from the setup guide)
+- Optional: an NVIDIA graphics card with driver 528 or newer, for faster offline transcription on Windows
+
+## Transcription engines
+
+- Gemini: online, most accurate for Sinhala, also translates. Needs a free API key.
+- ElevenLabs: online, word-level timing. Needs an API key.
+- Offline: runs on your computer, free, no internet. Pick a Sinhala model or an "any language" model (about 100 languages). On Windows with an NVIDIA card you can add the GPU speed-up; if the GPU fails, it falls back to the processor.
+
+API keys are stored encrypted with Windows DPAPI or the macOS Keychain, so only your user account can read them. They are sent only to Google or ElevenLabs.
 
 ## Build
 
@@ -58,15 +69,15 @@ installer\build.bat
 bash installer/build-mac.sh
 ```
 
-Output goes to `dist/`. Set the version with `installer\set-version.ps1 0.0.2`.
+Output goes to `dist/`. Set the version with `installer\set-version.ps1 X.Y.Z`.
 
 ## Release
 
 ```powershell
-.\installer\set-version.ps1 0.0.2
-git commit -am "0.0.2"
-git tag v0.0.2
-git push origin main v0.0.2
+.\installer\set-version.ps1 X.Y.Z
+git commit -am "X.Y.Z"
+git tag vX.Y.Z
+git push origin main vX.Y.Z
 ```
 
 GitHub Actions builds and tests the Windows installer and publishes the release. There is no Mac build in CI: Mac users build from source as shown above.
@@ -76,13 +87,16 @@ GitHub Actions builds and tests the Windows installer and publishes the release.
 The panel downloads the offline transcription files from the `local-ai` release. To make or refresh that release, run Actions > Offline model files > Run workflow. It builds every file from public sources:
 
 - Windows: the official whisper.cpp v1.9.1 build
-- Model: [SinhaSpeech/whisper-small-sinhala-run12-best](https://huggingface.co/SinhaSpeech/whisper-small-sinhala-run12-best) converted to ggml (f16 and q8_0)
+- GPU speed-up: the official whisper.cpp v1.9.1 CUDA 12.4 build with NVIDIA's runtime libraries, gzipped
+- Sinhala model: [SinhaSpeech/whisper-small-sinhala-run12-best](https://huggingface.co/SinhaSpeech/whisper-small-sinhala-run12-best) converted to ggml (f16 and q8_0)
+- Any language models: OpenAI Whisper small and large-v3-turbo from [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp)
 - Voice detection: Silero VAD from [ggml-org/whisper-vad](https://huggingface.co/ggml-org/whisper-vad)
 
 ## Credits
 
 - Unicode to FM Abhaya mapping: UCSC Language Technology Research Laboratory
-- Offline transcription: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and the SinhaSpeech model
+- Offline transcription: [whisper.cpp](https://github.com/ggml-org/whisper.cpp), the SinhaSpeech model and OpenAI Whisper
+- GPU speed-up: NVIDIA CUDA runtime, see `local-ai/THIRD-PARTY-LICENSES.txt`
 - Fonts: SIL Open Font License, see `fonts/OFL.txt`
 - `js/lib/CSInterface.js`: Adobe
 

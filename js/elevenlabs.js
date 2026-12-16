@@ -6,15 +6,9 @@ var _elcrypto = cep_node.require("crypto");
 
 var ELEVEN_HOST = "api.elevenlabs.io";
 var ELEVEN_MODELS = ["scribe_v3", "scribe_v2"];
-var ELEVEN_KEY_FILE = "sinhala_elevenlabs_key.txt";
-
-function _elKeyPath() {
-  var cs = new CSInterface();
-  return _elpath.join(cs.getSystemPath(SystemPath.USER_DATA), ELEVEN_KEY_FILE);
-}
-function elevenSaveKey(k) { try { _elfs.writeFileSync(_elKeyPath(), String(k || "").trim(), "utf8"); } catch (e) {} }
-function elevenLoadKey() { try { return _elfs.readFileSync(_elKeyPath(), "utf8").trim(); } catch (e) { return ""; } }
-function elevenRemoveKey() { try { _elfs.unlinkSync(_elKeyPath()); } catch (e) {} }
+function elevenSaveKey(k) { try { return secretSet("eleven", k); } catch (e) { return e; } }
+function elevenLoadKey() { try { return secretGet("eleven"); } catch (e) { return ""; } }
+function elevenRemoveKey() { try { secretSet("eleven", ""); } catch (e) {} }
 
 function _elErrorText(status, body) {
   var d = null;

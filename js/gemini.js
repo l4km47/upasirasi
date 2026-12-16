@@ -96,6 +96,12 @@ var OTHER_SMART_INSTRUCTIONS =
 var DEFAULT_TIMEOUT_MS = 90000;
 var STREAM_SILENCE_MS = 20000;
 
+function geminiKeyToHeader(p) {
+  var key = "";
+  p = String(p).replace(/([?&])key=([^&#]*)(&?)/, function (all, sep, k, amp) { key = decodeURIComponent(k); return amp ? sep : ""; });
+  return { path: p, key: key };
+}
+
 function apiRequest(o, cb) {
   var done = false;
   function finish(err, status, body, headers) {
@@ -106,7 +112,9 @@ function apiRequest(o, cb) {
   var headers = {};
   for (var h in (o.headers || {})) { if (o.headers.hasOwnProperty(h)) headers[h] = o.headers[h]; }
   if (o.body != null) headers["Content-Length"] = Buffer.byteLength(o.body);
-  var req = https.request({ hostname: GEMINI_HOST, port: 443, path: o.path, method: o.method || "GET", headers: headers }, function (res) {
+  var kp = geminiKeyToHeader(o.path);
+  if (kp.key) headers["x-goog-api-key"] = kp.key;
+  var req = https.request({ hostname: GEMINI_HOST, port: 443, path: kp.path, method: o.method || "GET", headers: headers }, function (res) {
     var chunks = [];
     res.on("data", function (c) { chunks.push(c); });
     res.on("end", function () { finish(null, res.statusCode, Buffer.concat(chunks).toString("utf8"), res.headers); });
@@ -563,7 +571,7 @@ function uploadAudioFile(apiKey, data, mimeType, onOk, onErr) {
     apiRequest({
       method: "POST",
       path: u ? u[1] : uploadUrl,
-      headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize" },
+      headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "x-goog-api-key": apiKey },
       body: data,
       timeoutMs: 120000
     }, function (err2, status2, body2) {

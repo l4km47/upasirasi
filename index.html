@@ -83,6 +83,7 @@
             <button type="button" class="menu-item" role="menuitem" data-tab="voice">Text to speech</button>
             <button type="button" class="menu-item" role="menuitem" data-tab="converter">Font converter</button>
             <div class="menu-sep"></div>
+            <button type="button" class="menu-item" role="menuitem" data-tab="welcome">Setup guide</button>
             <button type="button" class="menu-item" role="menuitem" data-tab="settings">Settings</button>
             <button type="button" class="menu-item" role="menuitem" data-tab="about">About</button>
           </div>
@@ -675,7 +676,7 @@
           <span class="panel-title">Gemini API key</span>
           <span class="badge badge-warn ml-auto" id="keyBadge">Required</span>
         </div>
-        <p class="hint">Get a key at aistudio.google.com &gt; Get API key. Stored locally.</p>
+        <p class="hint">Get a key at aistudio.google.com &gt; Get API key. Saved encrypted on this computer.</p>
         <div class="field-row">
           <input id="apiKey" class="input" type="password" placeholder="Paste your Gemini API key" aria-label="Gemini API key" autocomplete="off" />
           <button type="button" id="toggleKeyBtn" class="btn btn-outline btn-icon" title="Show / hide" aria-label="Show or hide key"><svg class="i"><use href="#i-eye"/></svg></button>
@@ -696,7 +697,7 @@
           <span class="panel-title">Free offline transcription</span>
           <span class="badge badge-warn ml-auto" id="localBadge">Not installed</span>
         </div>
-        <p class="hint">Sinhala speech-to-text that runs locally. No API key or internet needed. One-time download of <b id="localSizeLabel">about 280 MB</b>.</p>
+        <p class="hint">Speech-to-text that runs locally, for Sinhala or any language. No API key or internet needed. One-time download of <b id="localSizeLabel">about 280 MB</b>.</p>
         <p class="hint" id="localStatus" role="status"></p>
 
         <div class="field" id="localModelField">
@@ -728,7 +729,11 @@
           <button type="button" id="localRevealBtn" class="btn btn-outline btn-sm" style="display:none;">Show folder</button>
           <button type="button" id="localRemoveBtn" class="btn btn-outline btn-sm" style="display:none;">Remove</button>
         </div>
-        <p class="hint">Cancel pauses the download; it resumes later. Engine: whisper.cpp with the SinhaSpeech Whisper model.</p>
+        <div class="row-between" id="localGpuRow">
+          <p class="hint" id="localGpuLine">NVIDIA GPU speed-up: checking&hellip;</p>
+          <button type="button" id="localGpuBtn" class="btn btn-outline btn-sm">GPU&hellip;</button>
+        </div>
+        <p class="hint">Cancel pauses the download; it resumes later. Engine: whisper.cpp. Sinhala models: SinhaSpeech. Any language models: OpenAI Whisper.</p>
       </div>
 
       <div class="panel" id="panelElevenKey">
@@ -736,7 +741,7 @@
           <span class="panel-title">ElevenLabs API key</span>
           <span class="badge badge-info ml-auto" id="elKeyBadge">Optional</span>
         </div>
-        <p class="hint">Used by the ElevenLabs engine (Scribe). Create a key at elevenlabs.io &gt; Developers &gt; API keys with Speech to Text enabled. Uses your ElevenLabs credits. Stored locally.</p>
+        <p class="hint">Used by the ElevenLabs engine (Scribe). Create a key at elevenlabs.io &gt; Developers &gt; API keys with Speech to Text enabled. Uses your ElevenLabs credits. Saved encrypted on this computer.</p>
         <div class="field-row">
           <input id="elKey" class="input" type="password" placeholder="Paste your ElevenLabs API key" aria-label="ElevenLabs API key" autocomplete="off" />
           <button type="button" id="elToggleKeyBtn" class="btn btn-outline btn-icon" title="Show / hide" aria-label="Show or hide key"><svg class="i"><use href="#i-eye"/></svg></button>
@@ -828,11 +833,100 @@
       </div>
       </section>
 
+      <section class="tab-page" id="tab-welcome">
+        <div class="wc-intro">
+          <div class="wc-title">Welcome to Upasirasi</div>
+          <p class="hint">Set up the parts you want to use. Everything here can be changed later in Settings.</p>
+          <p class="hint" id="wcSpeed" role="status">Checking your connection speed&hellip;</p>
+        </div>
+
+        <div class="panel" id="wcGemini">
+          <div class="panel-head">
+            <span class="panel-title">Gemini API key</span>
+            <span class="badge ml-auto" id="wcGeminiBadge">Recommended</span>
+          </div>
+          <p class="hint">Online transcription and translation. Most accurate for Sinhala. A free key from Google AI Studio is enough for most videos.</p>
+          <div class="field-row">
+            <input id="wcGeminiKey" class="input" type="password" placeholder="Paste your Gemini API key" aria-label="Gemini API key" autocomplete="off" />
+            <button type="button" id="wcGeminiSave" class="btn btn-primary btn-sm">Save</button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="wcGeminiGet" class="btn btn-outline btn-sm">Get a free key</button>
+          </div>
+          <p class="hint" id="wcGeminiStatus" role="status"></p>
+        </div>
+
+        <div class="panel" id="wcOffline">
+          <div class="panel-head">
+            <span class="panel-title">Free offline transcription</span>
+            <span class="badge ml-auto" id="wcOfflineBadge">Optional</span>
+          </div>
+          <p class="hint">Runs on this computer. No key, no internet, and the audio never leaves your computer. Pick one model.</p>
+          <div class="model-list" id="wcModelList"><p class="hint">Loading the list&hellip;</p></div>
+          <p class="hint" id="wcModelNote"></p>
+          <p class="hint" id="wcOfflineWhere"></p>
+          <div class="progress-wrap" id="wcOfflineProg" style="display:none;" role="status">
+            <div class="bar-head"><span id="wcOfflineProgLabel">Starting&hellip;</span><span id="wcOfflineProgPct">0%</span></div>
+            <div class="bar"><i id="wcOfflineProgFill"></i></div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="wcOfflineBtn" class="btn btn-primary btn-sm">Download</button>
+            <button type="button" id="wcOfflineCancel" class="btn btn-outline btn-sm" style="display:none;">Cancel</button>
+          </div>
+          <p class="hint" id="wcOfflineStatus" role="status"></p>
+        </div>
+
+        <div class="panel" id="wcGpu">
+          <div class="panel-head">
+            <span class="panel-title">NVIDIA GPU speed-up</span>
+            <span class="badge ml-auto" id="wcGpuBadge">Checking</span>
+          </div>
+          <p class="hint" id="wcGpuInfo">Looking for an NVIDIA graphics card&hellip;</p>
+          <p class="hint" id="wcGpuSize"></p>
+          <div class="row-between" id="wcGpuChainRow" style="display:none;"><label class="row-title" for="wcGpuChain">Download it right after the offline model</label><input type="checkbox" class="switch" id="wcGpuChain" checked /></div>
+          <div class="progress-wrap" id="wcGpuProg" style="display:none;" role="status">
+            <div class="bar-head"><span id="wcGpuProgLabel">Starting&hellip;</span><span id="wcGpuProgPct">0%</span></div>
+            <div class="bar"><i id="wcGpuProgFill"></i></div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="wcGpuBtn" class="btn btn-primary btn-sm" style="display:none;">Download</button>
+            <button type="button" id="wcGpuCancel" class="btn btn-outline btn-sm" style="display:none;">Cancel</button>
+          </div>
+          <div class="row-between" id="wcGpuUseRow" style="display:none;"><label class="row-title" for="wcGpuUse">Use the GPU for offline transcription</label><input type="checkbox" class="switch" id="wcGpuUse" /></div>
+          <p class="hint" id="wcGpuStatus" role="status"></p>
+        </div>
+
+        <div class="panel" id="wcEleven">
+          <div class="panel-head">
+            <span class="panel-title">ElevenLabs API key</span>
+            <span class="badge ml-auto" id="wcElevenBadge">Optional</span>
+          </div>
+          <p class="hint">Another online engine with measured word timing. Sinhala and English.</p>
+          <div class="field-row">
+            <input id="wcElevenKey" class="input" type="password" placeholder="Paste your ElevenLabs API key" aria-label="ElevenLabs API key" autocomplete="off" />
+            <button type="button" id="wcElevenSave" class="btn btn-primary btn-sm">Save</button>
+          </div>
+          <p class="hint" id="wcElevenStatus" role="status"></p>
+        </div>
+
+        <div class="panel" id="wcPreset">
+          <div class="panel-head">
+            <span class="panel-title">Audio export</span>
+            <span class="badge ml-auto" id="wcPresetBadge">Required</span>
+          </div>
+          <p class="hint">Premiere needs a WAV export preset to hand the audio to the panel.</p>
+          <div class="flex flex-wrap gap-2"><button type="button" id="wcPresetBtn" class="btn btn-primary btn-sm">Set up</button></div>
+          <p class="hint" id="wcPresetStatus" role="status"></p>
+        </div>
+
+        <p class="hint" id="wcKeysNote"></p>
+      </section>
+
       <section class="tab-page" id="tab-about">
         <div class="about">
           <div class="mark mark-lg" aria-hidden="true">උ</div>
           <div class="about-name">Upasirasi</div>
-          <div class="hint" id="aboutVersion">Version 0.0.3</div>
+          <div class="hint" id="aboutVersion">Version 0.0.4</div>
         </div>
         <div class="sec">
           <span class="sec-label">Source</span>
@@ -849,6 +943,10 @@
 
     <div class="chrome-bottom">
       <footer class="actionbar" id="actionBar">
+        <div class="ab" data-ab="welcome">
+          <button type="button" class="btn btn-ghost" id="wcSkipBtn">Skip for now</button>
+          <button type="button" class="btn btn-primary ml-auto" id="wcDoneBtn">Done</button>
+        </div>
         <div class="ab" data-ab="source">
           <button type="button" class="btn btn-primary ml-auto" data-tab="generate">Next: Transcribe</button>
         </div>
@@ -887,6 +985,7 @@
 
   <script src="js/lib/CSInterface.js"></script>
   <script src="js/host.js"></script>
+  <script src="js/secrets.js"></script>
   <script src="js/hosts/resolve.js"></script>
   <script src="js/gemini.js"></script>
   <script src="js/tts.js"></script>
@@ -899,5 +998,6 @@
   <script src="js/fontscan.js"></script>
   <script src="js/captionstyles.js"></script>
   <script src="js/main.js"></script>
+  <script src="js/welcome.js"></script>
 </body>
 </html>

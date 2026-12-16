@@ -60,7 +60,9 @@ function readWavDurationSeconds(filePath) {
         sampleRate = buf.readUInt32LE(offset + 12);
         bitsPerSample = buf.readUInt16LE(offset + 22);
       } else if (chunkId === "data") {
-        dataSize = chunkSize;
+        dataSize = buf.length - (offset + 8);
+        if (chunkSize > 0 && chunkSize < dataSize) dataSize = chunkSize;
+        break;
       }
       offset += 8 + chunkSize + (chunkSize % 2);
     }
@@ -75,9 +77,9 @@ function readWavDurationSeconds(filePath) {
   }
 }
 
-var keyFilePath = path.join(cs.getSystemPath(SystemPath.USER_DATA), "sinhala_gemini_key.txt");
-function saveApiKey(k) { try { fs.writeFileSync(keyFilePath, k, "utf8"); } catch (e) {} }
-function loadApiKey() { try { return fs.readFileSync(keyFilePath, "utf8"); } catch (e) { return ""; } }
+function saveApiKey(k) { try { return secretSet("gemini", k); } catch (e) { return e; } }
+function loadApiKey() { try { return secretGet("gemini"); } catch (e) { return ""; } }
+function keySavedNote(r) { return r === true ? "Key saved, encrypted with " + secretsBackend() + "." : "Couldn't save the key: " + (r && r.message || r); }
 
 var uiPrefsPath = path.join(cs.getSystemPath(SystemPath.USER_DATA), "sinhala_ui_prefs.json");
 var UI_PREF_DEFAULTS = {
@@ -92,7 +94,8 @@ var UI_PREF_DEFAULTS = {
   motion: "none", motionEmph: "none", motionOut: "fade",
   capSource: "styled", capTpl: null,
   capOpts: null,
-  wordByWord: true
+  wordByWord: true,
+  welcomeDone: false
 };
 
 function loadUiPrefs() {
@@ -251,7 +254,7 @@ function callJsx(fnCall) {
 function esc(s) { return String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
 
 var STEP_PAGES = ["source", "generate", "review", "animate", "place"];
-var TOOL_TITLES = { editor: "Fine-tune timing", voice: "Text to speech", converter: "Font converter", settings: "Settings", about: "About" };
+var TOOL_TITLES = { welcome: "Setup guide", editor: "Fine-tune timing", voice: "Text to speech", converter: "Font converter", settings: "Settings", about: "About" };
 var _currentPage = "source", _lastStep = "source", _genStage = "input", _placeMode = "track";
 function showPage(tabName) {
   if (tabName === "home") tabName = "source";
@@ -284,6 +287,7 @@ function showPage(tabName) {
   if (tabName === "place") { applyPlaceMode(); if (_placeMode === "styled") { try { refreshVideoTracks(true); } catch (e) {} } }
   if (tabName === "voice") { try { refreshTtsModelList(); } catch (e) {} }
   if (tabName === "editor") { try { openEditorTab(); } catch (e) {} }
+  if (tabName === "welcome") { try { openWelcome(); } catch (e) {} }
   updateStatusBar();
 }
 
@@ -1373,8 +1377,8 @@ async function handleGenerate() {
         btn.disabled = false; return;
       }
       var srcPick = selectedSourceLang();
-      if (srcPick.code !== "si" && srcPick.code !== SOURCE_AUTO.code) {
-        showErrorBanner({ error: "Free offline transcription understands Sinhala speech only. Set \u201cLanguage spoken in the video\u201d to Sinhala, or switch to Gemini." });
+      if (!localAiModelKnows(localAiInstalledModel(), srcPick.code)) {
+        showErrorBanner({ error: "The installed offline model understands Sinhala only. In Settings > Free offline transcription, switch to an \u201cAny language\u201d model, or use Gemini." });
         btn.disabled = false; return;
       }
     } else if (!apiKey) { showErrorBanner({ error: "Add your Gemini API key in the Settings tab first. Or switch \u201cTranscribe with\u201d to Free offline." }); btn.disabled = false; return; }
@@ -1540,7 +1544,10 @@ async function handleGenerate() {
         engineOpts.apiKey = elevenKey;
         engineOpts.languageCode = chosenSource.code === SOURCE_AUTO.code ? "" : chosenSource.code;
         elevenTranscribe(engineOpts, onSegs, onErr);
-      } else if (useLocal) localTranscribe(engineOpts, onSegs, onErr);
+      } else if (useLocal) {
+        engineOpts.languageCode = chosenSource.code === SOURCE_AUTO.code ? "" : chosenSource.code;
+        localTranscribe(engineOpts, onSegs, onErr);
+      }
       else transcribeAudio(engineOpts, onSegs, onErr);
     });
   } catch (err) {
@@ -2255,7 +2262,8 @@ function updateEngineHint() {
       : "Add your ElevenLabs API key first. Settings > ElevenLabs API key.";
   } else if (currentEngine === "local") {
     el.textContent = localAiReady()
-      ? "Runs on this computer: free, no API key, works offline. Sinhala speech only; exact wording (no clean-up)."
+      ? "Runs on this computer: free, no API key, works offline. " +
+        (localAiModelLangs(localAiInstalledModel()) === "*" ? "Any language" : "Sinhala speech only") + "; exact wording (no clean-up)."
       : "Not downloaded yet. Open Settings > Free offline transcription (one time, about 280 MB).";
   } else {
     el.textContent = "Uses your Gemini API key. Best quality, works for many languages.";
@@ -2337,6 +2345,7 @@ function refreshLocalAiCard() {
   $("localCancelBtn").style.display = busy ? "" : "none";
   $("localRevealBtn").style.display = st.installed ? "" : "none";
   $("localRemoveBtn").style.display = st.installed && !busy ? "" : "none";
+  try { refreshLocalGpuLine(); } catch (e) {}
   updateEngineHint();
   try { refreshSetupChecklist(); } catch (e) {}
 }
@@ -2840,15 +2849,15 @@ function _capFontOpt() {
   var ts0 = _textStyleForPreview();
   if (ts0 && ts0.on) {
     var sf = _famByPs(ts0.siPs);
-    if (sf && sf.family) si = sf.legacy ? [sf.family] : [sf.family].concat(si);
+    if (sf && sf.family) si = _siIsLegacy(sf) ? [sf.family] : [sf.family].concat(si);
     var ef = _famByPs(ts0.enPs);
     if (ef && ef.family) en = ef.family;
     var fm = typeof unicodeToFM === "function";
-    var out = { siFonts: si, enFamily: en, siLegacy: !!(sf && sf.legacy && fm) };
+    var out = { siFonts: si, enFamily: en, siLegacy: !!(_siIsLegacy(sf) && fm) };
     var kf = ts0.si2On ? _famByPs(ts0.si2Ps) : null;
-    if (kf && kf.family && !(kf.legacy && !fm)) {
-      out.siKwFonts = kf.legacy ? [kf.family] : [kf.family].concat(CS_SINHALA);
-      out.siKwLegacy = !!kf.legacy;
+    if (kf && kf.family && !(_siIsLegacy(kf) && !fm)) {
+      out.siKwFonts = _siIsLegacy(kf) ? [kf.family] : [kf.family].concat(CS_SINHALA);
+      out.siKwLegacy = _siIsLegacy(kf);
     }
     return out;
   }
@@ -3261,8 +3270,8 @@ function initElevenKeyCard() {
   $("elSaveKeyBtn").addEventListener("click", function () {
     var k = $("elKey").value.trim();
     if (!k) { $("elKeyStatus").textContent = "Paste a key first."; return; }
-    elevenSaveKey(k);
-    $("elKeyStatus").textContent = "Key saved. Select ElevenLabs under Transcribe with to use it.";
+    var r = elevenSaveKey(k);
+    $("elKeyStatus").textContent = r === true ? keySavedNote(r) + " Select ElevenLabs under Transcribe with to use it." : keySavedNote(r);
     refreshElevenKeyCard();
   });
   $("elTestKeyBtn").addEventListener("click", function () {
@@ -3289,6 +3298,7 @@ var _textStyle = null;
 var SI_FONT_PREFS = ["Iskoola Pota", "Noto Sans Sinhala", "Sinhala Sangam MN", "Noto Serif Sinhala", "Sinhala MN", "Nirmala UI"];
 var EN_FONT_PREFS = ["Montserrat", "Arial", "Helvetica Neue", "Helvetica", "Segoe UI", "Roboto"];
 
+function _siIsLegacy(f) { return !!f && (f.legacy || !f.sinhala); }
 function _famByName(name) { for (var i = 0; i < _fontFamilies.length; i++) if (_fontFamilies[i].family === name) return _fontFamilies[i]; return null; }
 function _famByPs(ps) {
   for (var i = 0; i < _fontFamilies.length; i++) for (var j = 0; j < _fontFamilies[i].styles.length; j++) if (_fontFamilies[i].styles[j].ps === ps) return _fontFamilies[i];
@@ -3298,7 +3308,7 @@ function _famByPs(ps) {
 function _fillFamilies(sel, kind, currentFamily, prefs) {
   var list = _fontFamilies.filter(function (f) { return kind === "si" ? f.sinhala : f.latin; });
   sel.innerHTML = "";
-  if (!list.length) {
+  if (!list.length && (kind !== "si" || !_fontFamilies.some(function (f) { return f.latin; }))) {
     var o = document.createElement("option"); o.value = ""; o.textContent = kind === "si" ? "No Sinhala fonts found" : "No fonts found"; sel.appendChild(o);
     return;
   }
@@ -3311,10 +3321,11 @@ function _fillFamilies(sel, kind, currentFamily, prefs) {
   if (kind === "si") {
     addGroup("Unicode Sinhala fonts", list.filter(function (f) { return !f.legacy; }));
     addGroup("FM fonts (legacy, auto-converted)", list.filter(function (f) { return f.legacy; }));
+    addGroup("Other installed fonts", _fontFamilies.filter(function (f) { return !f.sinhala && f.latin; }));
   } else addGroup("Installed fonts", list);
-  var pick = currentFamily && _famByName(currentFamily) ? currentFamily : null;
+  var pick = currentFamily && _famByName(currentFamily) && (kind !== "si" || _famByName(currentFamily).sinhala || _famByName(currentFamily).latin) ? currentFamily : null;
   for (var i = 0; !pick && i < prefs.length; i++) if (list.some(function (f) { return f.family === prefs[i]; })) pick = prefs[i];
-  sel.value = pick || list[0].family;
+  sel.value = pick || (list[0] ? list[0].family : sel.querySelector("option").value);
 }
 function _fillStyles(sel, family, currentPs) {
   var f = _famByName(family);
@@ -3346,7 +3357,7 @@ function currentTextStyle() {
   var si = _famByPs(_textStyle.siPs), en = _famByPs(_textStyle.enPs);
   if (!si && !en) return null;
   return {
-    siFont: si ? _textStyle.siPs : "", siLegacy: !!(si && si.legacy), enFont: en ? _textStyle.enPs : "",
+    siFont: si ? _textStyle.siPs : "", siLegacy: _siIsLegacy(si), enFont: en ? _textStyle.enPs : "",
     size: _textStyle.size, bold: _textStyle.bold, italic: _textStyle.italic, caps: _textStyle.caps,
     color: _textStyle.colorOn ? _hexToRgb(_textStyle.color) : null
   };
@@ -3385,7 +3396,7 @@ function renderStylePreview() {
   }
   if (!sample) sample = "අපි අද Facebook live එකක් කරමු 2026";
   var siF = _famByPs(ui.siPs), enF = _famByPs(ui.enPs);
-  var st = styledText(sample, { siFont: "si", enFont: "en", siLegacy: !!(siF && siF.legacy) });
+  var st = styledText(sample, { siFont: "si", enFont: "en", siLegacy: _siIsLegacy(siF) });
   var styleOf = function (fam, ps) {
     var s = fam ? fam.styles.filter(function (x) { return x.ps === ps; })[0] : null;
     var name = s ? s.style : "";
@@ -3406,8 +3417,9 @@ function renderStylePreview() {
   box.style.fontSize = ui.size ? Math.max(14, Math.min(40, Math.round(ui.size / 4))) + "px" : "";
   $("styleBody").classList.toggle("is-off", !ui.on);
   $("styleSi2Field").classList.toggle("is-dim", !ui.si2On);
-  $("styleSiHint").textContent = siF && siF.legacy
-    ? "FM font: Sinhala is converted to FM automatically when the clips are placed."
+  $("styleSiHint").textContent = !siF ? ""
+    : siF.legacy ? "FM font: Sinhala is converted to FM automatically when the clips are placed."
+    : !siF.sinhala ? "This font has no Unicode Sinhala letters, so Sinhala is converted to FM encoding for it. Use it only if the sample shows Sinhala."
     : "Unicode font: Sinhala is placed as normal Unicode text.";
 }
 
@@ -3437,7 +3449,7 @@ function initFontPicker(selId, kind) {
     if (kind !== "si") return FONT_SAMPLE_EN;
     return legacy && typeof unicodeToFM === "function" ? unicodeToFM(FONT_SAMPLE_SI) : FONT_SAMPLE_SI;
   };
-  var isLegacy = function (name) { var f = _famByName(name); return !!(f && f.legacy); };
+  var isLegacy = function (name) { return kind === "si" && _siIsLegacy(_famByName(name)); };
   var syncBtn = function () {
     var v = sel.value, has = !!v && sel.options.length && sel.options[0].value !== "";
     btn.innerHTML = has
@@ -3455,7 +3467,11 @@ function initFontPicker(selId, kind) {
     sets.forEach(function (set) {
       var items = Array.prototype.filter.call(set.opts, function (o) { return o.value && (!q || o.value.toLowerCase().indexOf(q) !== -1); });
       if (!items.length) return;
-      if (set.label) { var h = document.createElement("div"); h.className = "font-group"; h.textContent = set.label; list.appendChild(h); }
+      if (set.label) {
+        var h = document.createElement("div"); h.className = "font-group";
+        h.innerHTML = "<span>" + _fpEsc(set.label) + "</span><span>" + items.length + "</span>";
+        list.appendChild(h);
+      }
       items.forEach(function (o) {
         var b = document.createElement("button");
         b.type = "button"; b.className = "font-row" + (o.value === sel.value ? " is-on" : ""); b.setAttribute("role", "option");
@@ -3477,6 +3493,7 @@ function initFontPicker(selId, kind) {
     Object.keys(_fontPickers).forEach(function (k) { if (_fontPickers[k] && k !== selId) _fontPickers[k].close(); });
     pop.hidden = false; search.value = ""; render();
     var cur = list.querySelector(".font-row.is-on"); if (cur) cur.scrollIntoView({ block: "nearest" });
+    try { pop.scrollIntoView({ block: "nearest" }); } catch (e) {}
     setTimeout(function () { try { search.focus(); } catch (e) {} }, 0);
   };
   var close = function () { pop.hidden = true; if (_fontHover && _fontHover.selId === selId) _fontHoverPreview(selId, null); };
@@ -3692,8 +3709,8 @@ document.addEventListener("DOMContentLoaded", function () {
   initModelModeTabs("ttsModel", function () { return ttsModelMode; }, function (m) { ttsModelMode = m; saveUiPrefs({ ttsModelMode: m }); }, function () { refreshTtsModelList(); });
 
   $("saveKeyBtn").addEventListener("click", function () {
-    var k = $("apiKey").value.trim(); if (!k) return; saveApiKey(k);
-    $("keyStatus").textContent = "Key saved.";
+    var k = $("apiKey").value.trim(); if (!k) return;
+    $("keyStatus").textContent = keySavedNote(saveApiKey(k));
     refreshSetupChecklist();
   });
   $("testKeyBtn").addEventListener("click", handleTestKey);

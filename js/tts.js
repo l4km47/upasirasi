@@ -9,9 +9,10 @@ var TTS_VOICES = [
 ];
 
 function _ttsHttpPost(path, payload, onOk, onErr) {
+  var kp = geminiKeyToHeader(path);
   var req = _ttsHttps.request({
-    hostname: HOST_TTS, port: 443, path: path, method: "POST",
-    headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }
+    hostname: HOST_TTS, port: 443, path: kp.path, method: "POST",
+    headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload), "x-goog-api-key": kp.key }
   }, function (res) {
     var chunks = [];
     res.on("data", function (c) { chunks.push(c); });
@@ -27,7 +28,7 @@ function _ttsHttpPost(path, payload, onOk, onErr) {
 }
 
 function _ttsListModels(apiKey, onOk, onErr) {
-  var req = _ttsHttps.request({ hostname: HOST_TTS, port: 443, path: "/v1beta/models?key=" + apiKey + "&pageSize=200", method: "GET" },
+  var req = _ttsHttps.request({ hostname: HOST_TTS, port: 443, path: "/v1beta/models?pageSize=200", method: "GET", headers: { "x-goog-api-key": apiKey } },
     function (res) {
       var body = ""; res.on("data", function (c) { body += c; });
       res.on("end", function () {

@@ -5,6 +5,7 @@ var _lacp = cep_node.require("child_process");
 var _lahttps = cep_node.require("https");
 var _lahttp = cep_node.require("http");
 var _lacrypto = cep_node.require("crypto");
+var _lazlib = cep_node.require("zlib");
 
 var LOCAL_AI_MANIFEST_URL = "https://github.com/l4km47/upasirasi/releases/download/local-ai/manifest.json";
 var LOCAL_AI_SETTINGS_FILE = "sinhala_local_ai.json";
@@ -156,6 +157,40 @@ function _laGet(url, opts, onRes, onErr, depth) {
   return req;
 }
 
+var _laSpeed = 0;
+function localAiSpeedProbe(cb) {
+  if (_laSpeed) { cb(_laSpeed); return; }
+  localAiFetchManifest(function (err, m) {
+    if (err) { cb(0); return; }
+    var big = localAiModels(m).map(function (x) { return x.file; }).sort(function (a, b) { return b.size - a.size; })[0];
+    if (!big) { cb(0); return; }
+    var url, want = 3 * 1024 * 1024, got = 0, t0 = 0, done = false;
+    try { url = new URL(big.urls[0], LOCAL_AI_MANIFEST_URL).toString(); } catch (e) { cb(0); return; }
+    function end() {
+      if (done) return; done = true;
+      var secs = (Date.now() - t0) / 1000;
+      _laSpeed = got > 256 * 1024 && secs > 0 ? got / secs : 0;
+      cb(_laSpeed);
+    }
+    var req = _laGet(url, { headers: { Range: "bytes=0-" + (want - 1) }, timeout: 20000 }, function (res) {
+      if (res.statusCode !== 200 && res.statusCode !== 206) { res.resume(); done = true; cb(0); return; }
+      t0 = Date.now();
+      res.on("data", function (c) { got += c.length; if (got >= want || Date.now() - t0 > 12000) { try { res.destroy(); } catch (e) {} end(); } });
+      res.on("end", end);
+      res.on("close", end);
+    }, function () { if (!done) { done = true; cb(0); } });
+  });
+}
+function localAiEta(bytes, speed) {
+  if (!(bytes > 0)) return "";
+  if (!(speed > 0)) return "";
+  var s = bytes / speed;
+  if (s < 60) return "under a minute";
+  if (s < 3600) return "about " + Math.round(s / 60) + " min";
+  var h = Math.floor(s / 3600), mi = Math.round((s % 3600) / 60);
+  return "about " + h + " h" + (mi ? " " + mi + " min" : "");
+}
+
 function localAiFetchManifest(cb) {
   if (_laManifest) { cb(null, _laManifest); return; }
   _laGet(LOCAL_AI_MANIFEST_URL + "?t=" + Date.now(), { timeout: 20000 }, function (res) {
@@ -269,7 +304,7 @@ function localAiInstall(pickedDir, opts, done) {
         i++;
         if (i >= files.length) {
           _laSaveSettings({ dir: dir, version: m.version, files: files.map(function (f) { return { name: f.name, size: f.size, sha256: f.sha256, exec: !!f.exec }; }),
-            model: { id: model.id, label: model.label, file: model.file.name }, installedAt: Date.now() });
+            model: { id: model.id, label: model.label, file: model.file.name, languages: model.languages || "si", dtw: model.dtw || "small" }, installedAt: Date.now() });
           if (prev.dir === dir && prev.model && prev.model.file && prev.model.file !== model.file.name) {
             try { _lafs.unlinkSync(_lapath.join(dir, prev.model.file)); } catch (e) {}
           } else if (prev.dir === dir && !prev.model && model.file.name !== _LA_V1_MODEL) {
@@ -359,6 +394,149 @@ function _laFetchFile(f, dir, state, onBytes, cbOnce) {
   })(null);
 }
 
+var LOCAL_AI_GPU_DIR = "cuda";
+var LOCAL_AI_GPU_MIN_DRIVER = 528.33;
+var _laGpuInfo = null, _laGpuLast = null;
+
+function localAiGpuDetect(cb) {
+  if (_laGpuInfo) { cb(_laGpuInfo); return; }
+  var info = { nvidia: false, name: "", driver: 0, vramMB: 0, driverOk: false, supported: _laos.platform() === "win32" };
+  if (!info.supported) { _laGpuInfo = info; cb(info); return; }
+  var sys32 = _lapath.join(process.env.SystemRoot || "C:\\Windows", "System32");
+  info.nvidia = _lafs.existsSync(_lapath.join(sys32, "nvcuda.dll"));
+  if (!info.nvidia) { _laGpuInfo = info; cb(info); return; }
+  var smi = _lapath.join(sys32, "nvidia-smi.exe");
+  if (!_lafs.existsSync(smi)) smi = "nvidia-smi";
+  _lacp.execFile(smi, ["--query-gpu=name,driver_version,memory.total", "--format=csv,noheader,nounits"], { windowsHide: true, timeout: 15000 }, function (err, out) {
+    if (!err) {
+      var row = String(out).split(/\r?\n/)[0].split(",").map(function (x) { return x.trim(); });
+      info.name = row[0] || ""; info.driver = parseFloat(row[1]) || 0; info.vramMB = parseInt(row[2], 10) || 0;
+    }
+    info.driverOk = !info.driver || info.driver >= LOCAL_AI_GPU_MIN_DRIVER;
+    _laGpuInfo = info; cb(info);
+  });
+}
+
+function localAiGpuFiles(m) {
+  var list = (m && m.files && m.files.win_cuda) || [];
+  return list.filter(function (f) {
+    return _laValidFile(f) && f.gz && f.gz.size > 0 && /^[0-9a-f]{64}$/.test(f.gz.sha256);
+  });
+}
+function localAiGpuDownloadSize(m) { return localAiGpuFiles(m).reduce(function (a, f) { return a + f.gz.size; }, 0); }
+function localAiGpuDiskSize(m) { return localAiGpuFiles(m).reduce(function (a, f) { return a + f.size; }, 0); }
+
+function localAiGpuStatus() {
+  var s = localAiSettings(), g = s.gpu || {};
+  var dir = s.dir ? _lapath.join(s.dir, LOCAL_AI_GPU_DIR) : "";
+  var files = g.files || [];
+  if (!dir || !files.length) return { installed: false, dir: dir, enabled: g.enabled !== false, last: _laGpuLast };
+  var missing = files.filter(function (f) {
+    try { return _lafs.statSync(_lapath.join(dir, f.name)).size !== f.size; } catch (e) { return true; }
+  });
+  return { installed: !missing.length, dir: dir, enabled: g.enabled !== false, last: _laGpuLast,
+    bytes: files.reduce(function (a, f) { return a + f.size; }, 0) };
+}
+function localAiGpuReady() { var g = localAiGpuStatus(); return g.installed && g.enabled; }
+function localAiGpuSetEnabled(on) {
+  var g = localAiSettings().gpu || {};
+  _laSaveSettings({ gpu: { files: g.files || [], version: g.version || "", enabled: !!on } });
+}
+
+function _laGunzip(src, dst, f, cb) {
+  var h = _lacrypto.createHash("sha256"), size = 0, done = false;
+  function end(err) { if (done) return; done = true; cb(err); }
+  var input = _lafs.createReadStream(src), gz = _lazlib.createGunzip(), out = _lafs.createWriteStream(dst + ".part");
+  gz.on("data", function (c) { h.update(c); size += c.length; });
+  [input, gz, out].forEach(function (s) { s.on("error", end); });
+  out.on("close", function () {
+    if (done) return;
+    if (size !== f.size || h.digest("hex") !== f.sha256) {
+      try { _lafs.unlinkSync(dst + ".part"); } catch (e) {}
+      end(new Error("The unpacked file " + f.name + " doesn't match. Try again."));
+      return;
+    }
+    try {
+      if (_lafs.existsSync(dst)) _lafs.unlinkSync(dst);
+      _lafs.renameSync(dst + ".part", dst);
+      _lafs.unlinkSync(src);
+    } catch (e) { end(e); return; }
+    end(null);
+  });
+  input.pipe(gz).pipe(out);
+}
+
+function localAiInstallGpu(opts, done) {
+  opts = opts || {};
+  if (_laDownload) { done(new Error("A download is already running.")); return; }
+  var st = localAiStatus();
+  if (!st.installed) { done(new Error("Download offline transcription first, then the GPU speed-up.")); return; }
+  var dir = _lapath.join(st.dir, LOCAL_AI_GPU_DIR);
+  var state = _laDownload = { cancelled: false, req: null };
+  function finish(err, r) { _laDownload = null; done(err, r); }
+  localAiFetchManifest(function (err, m) {
+    if (err) { finish(err); return; }
+    var files = localAiGpuFiles(m);
+    if (!files.length) { finish(new Error("The GPU speed-up isn't available yet.")); return; }
+    try { _laMkdirp(dir); } catch (e) { finish(e); return; }
+    var total = localAiGpuDownloadSize(m), unpacked = localAiGpuDiskSize(m), doneBytes = 0, t0 = Date.now(), startBytes = 0;
+    files.forEach(function (f) {
+      var full = _lapath.join(dir, f.name);
+      try { if (_lafs.statSync(full).size === f.size) { f._done = true; doneBytes += f.gz.size; return; } } catch (e) {}
+      try { doneBytes += Math.min(f.gz.size, _lafs.statSync(full + ".gz.part").size); } catch (e) {}
+    });
+    startBytes = doneBytes;
+    localAiFreeSpace(dir, function (free) {
+      var need = unpacked + total - doneBytes;
+      if (free !== null && free < need + LOCAL_AI_SPACE_MARGIN) {
+        finish(Object.assign(new Error("Not enough free space: " + localAiFormatBytes(need) + " needed, " + localAiFormatBytes(free) + " free."), { code: "no_space" }));
+        return;
+      }
+      function report(name) {
+        var secs = (Date.now() - t0) / 1000;
+        if (opts.onProgress) opts.onProgress({ done: doneBytes, total: total, file: name, speed: secs > 1 ? (doneBytes - startBytes) / secs : 0 });
+      }
+      var i = -1;
+      (function next() {
+        if (state.cancelled) { finish(Object.assign(new Error("Download cancelled."), { code: "cancelled" })); return; }
+        i++;
+        if (i >= files.length) {
+          var prev = localAiSettings().gpu || {};
+          _laSaveSettings({ gpu: { files: files.map(function (f) { return { name: f.name, size: f.size, sha256: f.sha256 }; }),
+            version: m.version, enabled: prev.enabled !== false } });
+          _laGpuLast = null;
+          finish(null, localAiGpuStatus());
+          return;
+        }
+        var f = files[i];
+        if (f._done) { next(); return; }
+        var gzf = { name: f.name + ".gz", size: f.gz.size, sha256: f.gz.sha256, urls: f.urls, exec: false };
+        _laFetchFile(gzf, dir, state, function (delta) { doneBytes += delta; report(f.name); }, function (err2) {
+          if (err2) { finish(err2); return; }
+          report(f.name);
+          _laGunzip(_lapath.join(dir, gzf.name), _lapath.join(dir, f.name), f, function (err3) {
+            if (err3) { finish(err3); return; }
+            next();
+          });
+        });
+      })();
+    });
+  });
+}
+
+function localAiRemoveGpu() {
+  var s = localAiSettings(), g = s.gpu || {};
+  if (s.dir) {
+    var dir = _lapath.join(s.dir, LOCAL_AI_GPU_DIR);
+    (g.files || []).forEach(function (f) {
+      ["", ".part", ".gz", ".gz.part"].forEach(function (ext) { try { _lafs.unlinkSync(_lapath.join(dir, f.name + ext)); } catch (e) {} });
+    });
+    try { if (!_lafs.readdirSync(dir).length) _lafs.rmdirSync(dir); } catch (e) {}
+  }
+  _laSaveSettings({ gpu: { files: [], version: "", enabled: g.enabled !== false } });
+  _laGpuLast = null;
+}
+
 function localAiCancelDownload() {
   if (!_laDownload) return;
   _laDownload.cancelled = true;
@@ -374,7 +552,8 @@ function localAiRemove() {
     });
     try { if (!_lafs.readdirSync(s.dir).length) _lafs.rmdirSync(s.dir); } catch (e) {}
   }
-  _laSaveSettings({ dir: "", files: [], version: "", model: null });
+  try { localAiRemoveGpu(); } catch (e) {}
+  _laSaveSettings({ dir: "", files: [], version: "", model: null, gpu: null });
 }
 
 function _laReadWavInfo(fd) {
@@ -393,7 +572,8 @@ function _laReadWavInfo(fd) {
       fmt = { tag: tag, channels: b.readUInt16LE(2), rate: b.readUInt32LE(4), bits: b.readUInt16LE(14) };
     } else if (id === "data") {
       dataOff = pos + 8; dataLen = len;
-      if (!dataLen || dataLen === 0xFFFFFFFF) dataLen = _lafs.fstatSync(fd).size - dataOff;
+      var rest = _lafs.fstatSync(fd).size - dataOff;
+      if (!dataLen || dataLen > rest) dataLen = rest;
       break;
     }
     pos += 8 + len + (len & 1);
@@ -530,8 +710,42 @@ function _laVad(dir, wav, cb) {
 
 var _LA_SINHALA = /[඀-෿]/;
 var _LA_LATIN = /[A-Za-z]/;
+var _LA_WHISPER_LANGS = ("en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs ro da hu ta no th ur hr bg lt " +
+  "la mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk sq sw gl mr pa si km sn yo so af oc ka be tg sd gu am yi " +
+  "lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su yue").split(" ");
+var _LA_LANG_ALIAS = { "zh-CN": "zh", "zh-TW": "zh", "fil": "tl", "jv": "jw", "iw": "he", "nb": "no" };
+var _LA_NO_SPACE = /^(zh|ja|th|lo|my|km|bo|yue)$/;
 
-function _laReadWords(jsonPath) {
+function localAiWhisperLang(code) {
+  code = String(code || "");
+  if (!code || code === "auto") return "auto";
+  var w = _LA_LANG_ALIAS[code] || code.split("-")[0].toLowerCase();
+  return _LA_WHISPER_LANGS.indexOf(w) >= 0 ? w : "auto";
+}
+function localAiModelLangs(model) { return model && model.languages ? String(model.languages) : "si"; }
+function localAiModelKnows(model, code) {
+  var l = localAiModelLangs(model);
+  if (l === "*") return true;
+  var w = localAiWhisperLang(code);
+  return w === "auto" || l.split(",").indexOf(w) >= 0;
+}
+function localAiInstalledModel() { var st = localAiStatus(); return st.installed ? st.model : null; }
+function _laLangName(code) {
+  try {
+    var hit = SUBTITLE_LANGUAGES.filter(function (l) { return l[0] === code; })[0] ||
+      SUBTITLE_LANGUAGES.filter(function (l) { return l[0].split("-")[0] === code || _LA_LANG_ALIAS[l[0]] === code; })[0];
+    if (hit) return hit[1];
+  } catch (e) {}
+  return code;
+}
+
+function _laReadLang(jsonPath) {
+  try { var d = JSON.parse(_lafs.readFileSync(jsonPath).toString("latin1")); return (d.result && d.result.language) || ""; } catch (e) { return ""; }
+}
+
+function _laComplete(word) { return !!word && !/\uFFFD$/.test(Buffer.concat(word.bytes).toString("utf8")); }
+
+function _laReadWords(jsonPath, noSpace) {
   var d = JSON.parse(_lafs.readFileSync(jsonPath).toString("latin1"));
   var words = [], cur = null;
   (d.transcription || []).forEach(function (seg) {
@@ -540,7 +754,7 @@ function _laReadWords(jsonPath) {
       if (/^\[_|^<\|/.test(tx)) return;
       var b = Buffer.from(tx, "latin1");
       if (!b.length) return;
-      if (b[0] === 0x20 || !cur) { cur = { bytes: [], t: typeof t.t_dtw === "number" && t.t_dtw >= 0 ? t.t_dtw / 100 : -1 }; words.push(cur); }
+      if (b[0] === 0x20 || !cur || (noSpace && _laComplete(cur))) { cur = { bytes: [], t: typeof t.t_dtw === "number" && t.t_dtw >= 0 ? t.t_dtw / 100 : -1 }; words.push(cur); }
       cur.bytes.push(b);
     });
   });
@@ -551,7 +765,6 @@ function _laReadWords(jsonPath) {
 function _laCleanWords(words) {
   var out = words.map(function (x) {
     var w = x.w;
-    if (_LA_LATIN.test(w)) w = _LA_SINHALA.test(w) ? w.replace(/[A-Za-z]+/g, "") : "";
     return { w: w.replace(/\s+/g, ""), t: x.t };
   }).filter(function (x) { return x.w; });
   for (var n = 1; n <= 8; n++) {
@@ -564,20 +777,21 @@ function _laCleanWords(words) {
   return out;
 }
 
-function _laLinesFromWords(words, start, end, lineMode, maxChars, wordsPerLine) {
+function _laLinesFromWords(words, start, end, lineMode, maxChars, wordsPerLine, sep) {
+  if (sep == null) sep = " ";
   var lines = [], cur = [];
   if (lineMode === "words") {
     for (var i = 0; i < words.length; i += wordsPerLine) lines.push(words.slice(i, i + wordsPerLine));
   } else {
     words.forEach(function (x) {
-      var len = cur.map(function (y) { return y.w; }).concat(x.w).join(" ").length;
+      var len = cur.map(function (y) { return y.w; }).concat(x.w).join(sep).length;
       if (cur.length && len > maxChars) { lines.push(cur); cur = [x]; } else cur.push(x);
     });
     if (cur.length) lines.push(cur);
   }
-  var joinLen = function (l) { return l.map(function (y) { return y.w; }).join(" ").length; };
+  var joinLen = function (l) { return l.map(function (y) { return y.w; }).join(sep).length; };
   if (lines.length > 1 && lines[lines.length - 1].length === 1 &&
-      (lineMode === "words" || joinLen(lines[lines.length - 2]) + 1 + joinLen(lines[lines.length - 1]) <= maxChars + 14)) {
+      (lineMode === "words" || joinLen(lines[lines.length - 2]) + sep.length + joinLen(lines[lines.length - 1]) <= maxChars + 14)) {
     var last = lines.pop(); lines[lines.length - 1] = lines[lines.length - 1].concat(last);
   }
   var span = end - start;
@@ -591,12 +805,12 @@ function _laLinesFromWords(words, start, end, lineMode, maxChars, wordsPerLine) 
     return k === 0 || v >= starts[k - 1] + 0.35;
   });
   if (!ok) {
-    var weight = lines.map(function (l) { return l.map(function (y) { return y.w; }).join(" ").length + 2; });
+    var weight = lines.map(function (l) { return l.map(function (y) { return y.w; }).join(sep).length + 2; });
     var total = weight.reduce(function (a, b) { return a + b; }, 0), t0 = start;
     starts = weight.map(function (wt) { var v = t0; t0 += span * wt / total; return v; });
   }
   return lines.map(function (l, k) {
-    return { start: starts[k], end: k === lines.length - 1 ? end : starts[k + 1], text: l.map(function (y) { return y.w; }).join(" ") };
+    return { start: starts[k], end: k === lines.length - 1 ? end : starts[k + 1], text: l.map(function (y) { return y.w; }).join(sep) };
   });
 }
 
@@ -640,24 +854,42 @@ function localTranscribe(opts, onOk, onErr) {
 
       var threads = Math.max(1, Math.min(8, (_laos.cpus() || []).length - 1));
       var model = _lapath.join(dir, (st.model && st.model.file) || _LA_V1_MODEL);
-      var doneCount = 0, useGpu = true;
+      var langs = localAiModelLangs(st.model), want = localAiWhisperLang(opts.languageCode);
+      if (langs !== "*") want = langs.split(",")[0];
+      var dtw = (st.model && st.model.dtw) || "small";
+      var noSpace = _LA_NO_SPACE.test(want), sep = noSpace ? "" : " ", heardCode = want;
+      var doneCount = 0, useGpu = localAiGpuReady();
+      var gpuDir = _lapath.join(dir, LOCAL_AI_GPU_DIR);
       say("Transcribing on this computer\u2026 0%");
 
       function runBatch(from) {
         if (from >= files.length) { assemble(); return; }
         var batch = files.slice(from, from + LOCAL_AI_BATCH);
-        var args = ["-m", model, "-l", "si", "-nt", "-np", "-mc", "0", "-ojf", "-dtw", "small", "-nfa", "-t", String(threads)];
+        var args = ["-m", model, "-l", want, "-nt", "-np", "-mc", "0", "-ojf", "-dtw", dtw, "-nfa", "-t", String(threads)];
         if (!useGpu) args.push("-ng");
+        var exeDir = useGpu ? gpuDir : dir;
         batch.forEach(function (f) { args.push("-f", f); });
         var seen = {};
         var timer = setInterval(function () {
           var n = 0; batch.forEach(function (f) { if (seen[f] || _lafs.existsSync(f + ".json")) { seen[f] = 1; n++; } });
           say("Transcribing on this computer\u2026 " + Math.min(99, Math.round(100 * (doneCount + n) / files.length)) + "%");
         }, 700);
-        _laRun(_laBin(dir, "whisper-cli"), args, dir, null, function (err2) {
+        _laRun(_laBin(exeDir, "whisper-cli"), args, exeDir, null, function (err2, so, se) {
           clearInterval(timer);
-          if (err2 && err2.code !== "cancelled" && useGpu && from === 0) {
-            useGpu = false; runBatch(from); return;
+          if (useGpu && from === 0) {
+            var log = String((err2 && err2.stderr) || se || "");
+            if (err2 && err2.code !== "cancelled") {
+              _laGpuLast = { ok: false, why: "the GPU engine stopped (" + (log.split(/\r?\n/).filter(function (l) { return l.trim(); }).slice(-1)[0] || err2.message).trim() + ")" };
+              say("The GPU didn't work, using the processor instead\u2026");
+              useGpu = false; runBatch(from); return;
+            }
+            if (!/loaded CUDA backend/i.test(log)) {
+              _laGpuLast = { ok: false, why: "the NVIDIA libraries didn't load, so it ran on the processor" };
+              useGpu = false;
+            } else {
+              var dev = /Device 0: ([^,\r\n]+)/.exec(log);
+              _laGpuLast = { ok: true, why: dev ? dev[1].trim() : "NVIDIA GPU" };
+            }
           }
           if (err2) { fail(err2); return; }
           doneCount += batch.length;
@@ -668,15 +900,21 @@ function localTranscribe(opts, onOk, onErr) {
       function assemble() {
         phase("parsing");
         var out = [], id = 1;
+        if (want === "auto") {
+          var counts = {};
+          files.forEach(function (f) { var c = _laReadLang(f + ".json"); if (c) counts[c] = (counts[c] || 0) + 1; });
+          heardCode = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })[0] || "";
+          noSpace = _LA_NO_SPACE.test(heardCode); sep = noSpace ? "" : " ";
+        }
         var lineMode = opts.lineMode === "words" ? "words" : "chars";
         var maxChars = Math.max(12, opts.maxCharsPerLine || 42), wpl = Math.max(1, opts.wordsPerLine || 5);
         segs.forEach(function (g, i) {
           var words = [];
-          try { words = _laCleanWords(_laReadWords(files[i] + ".json")); } catch (e) {}
+          try { words = _laCleanWords(_laReadWords(files[i] + ".json", noSpace)); } catch (e) {}
           if (!words.length) return;
-          _laLinesFromWords(words, g.s, g.e, lineMode, maxChars, wpl).forEach(function (l) {
+          _laLinesFromWords(words, g.s, g.e, lineMode, maxChars, wpl, sep).forEach(function (l) {
             var prev = out[out.length - 1];
-            if (prev && l.text.indexOf(" ") < 0 && l.start - prev.end < 0.3 &&
+            if (prev && !noSpace && l.text.indexOf(" ") < 0 && l.start - prev.end < 0.3 &&
                 (lineMode === "words" ? prev.text.split(" ").length < wpl + 2 : prev.text.length + 1 + l.text.length <= maxChars + 14)) {
               prev.text += " " + l.text; prev.end = Math.round(l.end * 1000) / 1000; return;
             }
@@ -685,7 +923,7 @@ function localTranscribe(opts, onOk, onErr) {
         });
         cleanup();
         if (!out.length) { onErr(new Error("The offline engine didn't recognise any speech.")); return; }
-        onOk(out, { language: "Sinhala", engine: "local" });
+        onOk(out, { language: heardCode ? _laLangName(heardCode) : "", languageCode: heardCode, engine: "local" });
       }
 
       runBatch(0);

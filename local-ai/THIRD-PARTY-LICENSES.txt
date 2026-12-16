@@ -17,6 +17,19 @@ ggml-si-small-f16.bin, ggml-si-small-q8_0.bin
   Converted to ggml with whisper.cpp models/convert-h5-to-ggml.py,
   q8_0 made with whisper-quantize.
 
+ggml-small-q8_0.bin, ggml-large-v3-turbo-q5_0.bin
+  OpenAI Whisper small and large-v3-turbo, https://github.com/openai/whisper
+  MIT License, Copyright (c) 2022 OpenAI
+  ggml versions from https://huggingface.co/ggerganov/whisper.cpp
+
+cuda folder (optional NVIDIA GPU speed-up)
+  whisper.cpp CUDA build (whisper-cublas-12.4.0-bin-x64), MIT License, as above
+  cudart64_12.dll, cublas64_12.dll, cublasLt64_12.dll
+    NVIDIA CUDA Toolkit 12.4 redistributable runtime libraries,
+    Copyright (c) NVIDIA Corporation. Distributed unmodified under the
+    NVIDIA CUDA Toolkit End User License Agreement, Attachment A:
+    https://docs.nvidia.com/cuda/eula/index.html
+
 Full license texts:
   MIT: https://opensource.org/license/mit
   Apache 2.0: https://www.apache.org/licenses/LICENSE-2.0
