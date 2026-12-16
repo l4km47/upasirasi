@@ -126,13 +126,45 @@
     try { return c.tl.GetTrackCount(type) || 0; } catch (e) { return 0; }
   }
 
-  function pickWavCodec(p) {
-    var codecs = {};
-    try { codecs = p.GetAudioRenderCodecs("wav") || {}; } catch (e) {}
-    if (!Object.keys(codecs).length) { try { codecs = p.GetRenderCodecs("wav") || {}; } catch (e) {} }
-    var names = Object.keys(codecs).map(function (k) { return codecs[k]; });
-    var lpcm = names.filter(function (n) { return /pcm/i.test(n); })[0];
-    return lpcm || names[0] || "LinearPCM";
+  function dictPairs(d) {
+    var out = [];
+    try { Object.keys(d || {}).forEach(function (k) { out.push([String(k), String(d[k])]); }); } catch (e) {}
+    return out;
+  }
+
+  function uniq(list) {
+    var seen = {};
+    return list.filter(function (x) { if (!x || seen[x]) return false; seen[x] = true; return true; });
+  }
+
+  function isWav(fc) {
+    return !!fc && /^(wav|wave)$/i.test(String(fc.format || "")) && /pcm/i.test(String(fc.codec || "LinearPCM"));
+  }
+
+  function currentFormat(p) {
+    try { return p.GetCurrentRenderFormatAndCodec() || null; } catch (e) { return null; }
+  }
+
+  function setWavFormat(p) {
+    var formats = dictPairs((function () { try { return p.GetRenderFormats(); } catch (e) { return {}; } })());
+    var wavFormats = uniq(formats.filter(function (f) { return /wav/i.test(f[0] + " " + f[1]); })
+      .reduce(function (a, f) { return a.concat([f[1], f[0]]); }, []).concat(["wav", "Wave", "WAV"]));
+    for (var i = 0; i < wavFormats.length; i++) {
+      var fmt = wavFormats[i];
+      var codecs = dictPairs((function () { try { return p.GetRenderCodecs(fmt); } catch (e) { return {}; } })());
+      var pcm = codecs.filter(function (c) { return /pcm/i.test(c[0] + " " + c[1]); });
+      var codecNames = uniq(pcm.reduce(function (a, c) { return a.concat([c[1], c[0]]); }, [])
+        .concat(codecs.map(function (c) { return c[1]; }), ["LinearPCM", "lpcm", "Linear PCM"]));
+      for (var j = 0; j < codecNames.length; j++) {
+        var ok = false;
+        try { ok = p.SetCurrentRenderFormatAndCodec(fmt, codecNames[j]); } catch (e) {}
+        if (ok) return { ok: true };
+      }
+    }
+    if (isWav(currentFormat(p))) return { ok: true };
+    try { p.LoadRenderPreset("Audio Only"); } catch (e) {}
+    if (isWav(currentFormat(p))) return { ok: true };
+    return { ok: false, offered: formats.map(function (f) { return f[0]; }).join(", ") };
   }
 
   async function renderAudio(outputPath, trackIndex, startSec, endSec) {
@@ -145,16 +177,26 @@
     var ranged = typeof startSec === "number" && typeof endSec === "number" && endSec > startSec;
 
     try { p.SetCurrentRenderMode(1); } catch (e) {}
-    var fmtOk = false;
-    try { fmtOk = p.SetCurrentRenderFormatAndCodec("wav", pickWavCodec(p)); } catch (e) {}
-    if (!fmtOk) return fail("RENDER_FORMAT", "Resolve wouldn't accept an audio-only WAV render format.");
+    try { p.SetRenderSettings({ ExportVideo: false, ExportAudio: true }); } catch (e) {}
+    var fmt = setWavFormat(p);
+    if (!fmt.ok) {
+      return fail("RENDER_FORMAT", "Resolve wouldn't switch the render to WAV audio." +
+        (fmt.offered ? " Formats it offered: " + fmt.offered + "." : "") +
+        " On the Deliver page, untick Export Video, set Format to Wave and Codec to Linear PCM, then try again.");
+    }
 
     var rs = {
       SelectAllFrames: !ranged, TargetDir: dir, CustomName: base, UseUniqueFilenames: false,
       ExportVideo: false, ExportAudio: true, AudioSampleRate: 48000, AudioBitDepth: 16
     };
     if (ranged) { rs.MarkIn = tlFrame(c, startSec); rs.MarkOut = Math.max(rs.MarkIn, tlFrame(c, endSec) - 1); }
-    if (!p.SetRenderSettings(rs)) return fail("RENDER_SETTINGS", "Resolve refused the render settings for the audio export.");
+    var setOk = false;
+    try { setOk = p.SetRenderSettings(rs); } catch (e) {}
+    if (!setOk) {
+      delete rs.AudioSampleRate; delete rs.AudioBitDepth;
+      try { setOk = p.SetRenderSettings(rs); } catch (e) {}
+    }
+    if (!setOk) return fail("RENDER_SETTINGS", "Resolve refused the render settings for the audio export.");
 
     var restore = [];
     if (typeof trackIndex === "number" && trackIndex >= 0) {
