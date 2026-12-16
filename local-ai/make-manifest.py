@@ -31,7 +31,10 @@ def entry(folder, name, exe=False):
 
 
 def folder(name, exe=False):
-    return [entry(name, n, exe) for n in sorted(os.listdir(os.path.join(src, name)))]
+    path = os.path.join(src, name)
+    if not os.path.isdir(path):
+        return []
+    return [entry(name, n, exe) for n in sorted(os.listdir(path))]
 
 
 manifest = {

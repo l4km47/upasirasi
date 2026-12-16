@@ -35,31 +35,6 @@ jobs:
           name: local-ai-win
           path: out
 
-  mac:
-    runs-on: macos-latest
-    steps:
-      - name: Build whisper.cpp for Apple silicon and Intel
-        run: |
-          git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp src
-          common="-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"
-          cmake -S src -B arm $common -DCMAKE_OSX_ARCHITECTURES=arm64
-          cmake -S src -B x86 $common -DCMAKE_OSX_ARCHITECTURES=x86_64 -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
-          for b in arm x86; do cmake --build $b --config Release -j 4 --target whisper-cli whisper-vad-speech-segments; done
-          mkdir -p out/mac
-          for t in whisper-cli whisper-vad-speech-segments; do
-            lipo -create "arm/bin/$t" "x86/bin/$t" -output "out/mac/$t"
-            codesign --force -s - "out/mac/$t"
-            lipo -info "out/mac/$t"
-            otool -L "out/mac/$t"
-            if otool -L "out/mac/$t" | grep -qE '@rpath|/Users/'; then echo "$t links to a local library" >&2; exit 1; fi
-          done
-          ./out/mac/whisper-cli --help > /dev/null
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: local-ai-mac
-          path: out
-
   model:
     runs-on: ubuntu-latest
     steps:
@@ -100,7 +75,7 @@ jobs:
           path: out
 
   publish:
-    needs: [windows, mac, model]
+    needs: [windows, model]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -126,5 +101,5 @@ jobs:
               --notes "Files the panel downloads for offline transcription. Rebuilt from public sources by .github/workflows/local-ai.yml."
           fi
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            files/common/* files/win/* files/mac/* files/models/*
+            files/common/* files/win/* files/models/*
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber files/manifest.json

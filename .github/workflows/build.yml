@@ -55,6 +55,14 @@ jobs:
             if (-not (Test-Path $icon.InnerText)) { Write-Host "Missing icon $($icon.InnerText)"; exit 1 }
           }
 
+      - name: Check shell and Python scripts
+        shell: bash
+        run: |
+          bash -n install.sh
+          bash -n installer/mac/install.sh
+          bash -n installer/build-mac.sh
+          python -m py_compile local-ai/make-manifest.py
+
       - name: Build installer
         shell: powershell
         run: ./installer/build.ps1
@@ -80,43 +88,9 @@ jobs:
           path: dist/Upasirasi-Setup-*.exe
           if-no-files-found: error
 
-  mac:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check shell scripts
-        run: |
-          bash -n installer/mac/install.sh
-          bash -n installer/build-mac.sh
-          bash -n install.sh
-          python3 -m py_compile local-ai/make-manifest.py
-
-      - name: Build Mac installer
-        run: bash installer/build-mac.sh
-
-      - name: Test install and uninstall
-        run: |
-          installer="$(ls dist/Upasirasi-Installer-*.command | head -n 1)"
-          dest="$HOME/Library/Application Support/Adobe/CEP/extensions/io.github.l4km47.upasirasi"
-          bash "$installer" --yes < /dev/null
-          test -f "$dest/index.html"
-          test -f "$dest/CSXS/manifest.xml"
-          test "$(defaults read com.adobe.CSXS.12 PlayerDebugMode)" = "1"
-          bash "$installer" --uninstall --yes < /dev/null
-          test ! -e "$dest"
-          unzip -l dist/Upasirasi-mac-*.zip
-          echo "Install and uninstall passed"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Upasirasi-mac
-          path: dist/Upasirasi-mac-*.zip
-          if-no-files-found: error
-
   release:
     if: github.ref_type == 'tag'
-    needs: [build, mac]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write

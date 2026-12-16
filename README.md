@@ -20,7 +20,16 @@ macOS (Terminal):
 curl -fsSL https://raw.githubusercontent.com/l4km47/upasirasi/main/install.sh | bash
 ```
 
-Both download the latest release, check its SHA-256, and run the installer. You can also get the files yourself from [Releases](https://github.com/l4km47/upasirasi/releases).
+The Windows command downloads the latest installer from [Releases](https://github.com/l4km47/upasirasi/releases), checks its SHA-256 and runs it. The macOS command downloads the source of the latest release, builds the installer on your Mac and runs it.
+
+Or build it yourself on a Mac:
+
+```sh
+git clone https://github.com/l4km47/upasirasi.git
+cd upasirasi
+bash installer/build-mac.sh
+bash dist/Upasirasi-Installer-*.command
+```
 
 Then restart the app and open:
 
@@ -60,14 +69,13 @@ git tag v0.0.2
 git push origin main v0.0.2
 ```
 
-GitHub Actions builds and tests both installers and publishes the release.
+GitHub Actions builds and tests the Windows installer and publishes the release. There is no Mac build in CI: Mac users build from source as shown above.
 
 ## Offline model
 
 The panel downloads the offline transcription files from the `local-ai` release. To make or refresh that release, run Actions > Offline model files > Run workflow. It builds every file from public sources:
 
 - Windows: the official whisper.cpp v1.9.1 build
-- macOS: whisper.cpp v1.9.1 built from source for Apple silicon and Intel
 - Model: [SinhaSpeech/whisper-small-sinhala-run12-best](https://huggingface.co/SinhaSpeech/whisper-small-sinhala-run12-best) converted to ggml (f16 and q8_0)
 - Voice detection: Silero VAD from [ggml-org/whisper-vad](https://huggingface.co/ggml-org/whisper-vad)
 
