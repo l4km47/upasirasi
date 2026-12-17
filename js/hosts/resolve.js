@@ -504,6 +504,218 @@
     return { ok: placed > 0 || !job.items.length, placed: placed, failed: failed, motionWarn: warn.join("; ") };
   };
 
+  var TEXT_BIN = "Upasirasi Text";
+  var TEXT_CLIP = "Upasirasi Text+";
+  var _pluginRoot = _path.dirname(require("url").fileURLToPath(window.location.href));
+
+  function findFolder(folder, name, depth) {
+    var subs = arr(folder.GetSubFolderList());
+    for (var i = 0; i < subs.length; i++) if (subs[i].GetName() === name) return subs[i];
+    if (depth > 0) for (var j = 0; j < subs.length; j++) { var f = findFolder(subs[j], name, depth - 1); if (f) return f; }
+    return null;
+  }
+  function isTitleClip(mpi) {
+    var t = "";
+    try { t = String(mpi.GetClipProperty("Type") || ""); } catch (e) {}
+    return /fusion|title|generator/i.test(t);
+  }
+  function findTextTemplate(c) {
+    var f = findFolder(c.mp.GetRootFolder(), TEXT_BIN, 2);
+    if (!f) return null;
+    var clips = arr(f.GetClipList()), pick = null;
+    clips.forEach(function (it) {
+      var n = "";
+      try { n = it.GetName(); } catch (e) {}
+      if (!pick && n === TEXT_CLIP) pick = it;
+    });
+    if (!pick) clips.forEach(function (it) { if (!pick && isTitleClip(it)) pick = it; });
+    return pick;
+  }
+  function ensureTextTemplate(c) {
+    var t = findTextTemplate(c);
+    if (t) return t;
+    var drb = _path.join(_pluginRoot, "assets", "resolve", "upasirasi-text.drb");
+    if (_fs.existsSync(drb)) {
+      var prev = null;
+      try { prev = c.mp.GetCurrentFolder(); } catch (e) {}
+      try { c.mp.SetCurrentFolder(c.mp.GetRootFolder()); } catch (e) {}
+      try { c.mp.ImportFolderFromFile(drb); } catch (e) {}
+      if (prev) { try { c.mp.SetCurrentFolder(prev); } catch (e) {} }
+      t = findTextTemplate(c);
+    }
+    return t;
+  }
+
+  function luaStr(s) {
+    return "\"" + String(s).replace(/\\/g, "\\\\").replace(/"/g, "\\\"").replace(/\r/g, "").replace(/\n/g, "\\n") + "\"";
+  }
+  function num(v) { return String(Math.round((+v || 0) * 1e5) / 1e5); }
+  function sameColor(a, b) { return Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b) + Math.abs(a.a - b.a) < 0.004; }
+  function spline(name, keys) {
+    var kf = keys.map(function (k) { return "[" + k[0] + "] = { " + num(k[1]) + ", Flags = { Linear = true } }"; });
+    return "\t\t" + name + " = BezierSpline {\n\t\t\tKeyFrames = {\n\t\t\t\t" + kf.join(",\n\t\t\t\t") + "\n\t\t\t}\n\t\t},\n";
+  }
+  function motionKeys(list, fps, toValue) {
+    var seen = {}, out = [];
+    list.forEach(function (k) {
+      var f = Math.max(0, Math.round(k[0] * fps));
+      if (seen[f]) return;
+      seen[f] = true;
+      out.push([f, toValue(k[1])]);
+    });
+    return out;
+  }
+
+  function textComp(spec, frames, fps, motion) {
+    var W = spec.W, H = spec.H, text = "", ranges = [];
+    spec.lines.forEach(function (line, li) {
+      if (li) text += "\n";
+      line.forEach(function (w, wi) {
+        if (wi) text += " ";
+        var s = text.length;
+        text += w.text;
+        ranges.push({ w: w, s: s, e: text.length - 1 });
+      });
+    });
+    var base = ranges[0].w;
+    var hollow = !!(spec.stroke && spec.stroke.hollow);
+    var fillOf = function (w) { return hollow && !w.boxed && sameColor(w.color, base.color) ? { r: 0, g: 0, b: 0, a: 0 } : w.color; };
+    var cls = [];
+    var rgba = function (s, e, col, ix) {
+      var tag = ix ? ", Index = " + ix : "";
+      [2401, 2402, 2403, 2404].forEach(function (id, k) {
+        var v = k === 3 ? col.a : [col.r, col.g, col.b][k] * col.a;
+        cls.push("{ " + id + ", " + s + ", " + e + tag + ", Value = " + num(v) + " }");
+      });
+    };
+    var clear = { r: 0, g: 0, b: 0, a: 0 };
+    ranges.forEach(function (r) {
+      var w = r.w, s = r.s, e = r.e;
+      if (w.family !== base.family) cls.push("{ 100, " + s + ", " + e + ", String = " + luaStr(w.family) + " }");
+      if (w.style !== base.style || w.family !== base.family) cls.push("{ 109, " + s + ", " + e + ", String = " + luaStr(w.style) + " }");
+      if (Math.abs(w.size - base.size) > 0.5) cls.push("{ 102, " + s + ", " + e + ", Value = " + num(w.size / H) + " }");
+      if (w.hidden) {
+        [0, 1, 2, 3].forEach(function (ix) { rgba(s, e, clear, ix); });
+        return;
+      }
+      if (!sameColor(fillOf(w), fillOf(base))) rgba(s, e, fillOf(w), 0);
+      if (spec.box && spec.box.level === "word" && !w.boxed) rgba(s, e, clear, 3);
+    });
+
+    var inp = [];
+    var add = function (k, v) { inp.push("\t\t\t\t" + k + " = Input { Value = " + v + ", },"); };
+    add("GlobalOut", Math.max(0, frames - 1));
+    add("Width", W); add("Height", H);
+    add("UseFrameFormatSettings", 1);
+    inp.push("\t\t\t\tStyledText = Input { SourceOp = \"Upasirasi\", Source = \"StyledText\", },");
+    add("Font", luaStr(base.family)); add("Style", luaStr(base.style));
+    add("Size", num(base.size / H));
+    var pm = function (n, col) { add("Red" + n, num(col.r * col.a)); add("Green" + n, num(col.g * col.a)); add("Blue" + n, num(col.b * col.a)); add("Alpha" + n, num(col.a)); };
+    pm(1, fillOf(base));
+    add("VerticalJustificationNew", 3);
+    add("HorizontalJustificationNew", spec.align === "left" ? 0 : 3);
+    if (spec.align === "left") add("HorizontalLeftCenterRight", -1);
+    add("Center", "{ " + num(spec.cx / W) + ", " + num(1 - spec.cy / H) + " }");
+    if (spec.stroke) {
+      add("Enabled2", 1);
+      add("Thickness2", num(spec.stroke.px / base.size));
+      add("OutsideOnly2", 1);
+      add("JoinStyle2", 2);
+      pm(2, spec.stroke.color);
+    }
+    if (spec.shadow) {
+      add("Enabled3", 1);
+      pm(3, spec.shadow.color);
+      add("Softness3", num(1 + spec.shadow.blur / 4));
+      add("Offset3", "{ " + num(spec.shadow.dx / W) + ", " + num(-spec.shadow.dy / H) + " }");
+    }
+    if (spec.box) {
+      add("Enabled4", 1);
+      add("Level4", spec.box.level === "word" ? 2 : spec.box.level === "line" ? 1 : 0);
+      add("ExtendHorizontal4", num(spec.box.padX / base.size));
+      add("ExtendVertical4", num(spec.box.padY / base.size));
+      add("Round4", num(spec.box.round));
+      pm(4, spec.box.color);
+    }
+
+    var extra = "", xf = [];
+    var pivot = "{ " + num(spec.cx / W) + ", " + num(1 - spec.cy / H) + " }";
+    xf.push("\t\t\t\tPivot = Input { Value = " + pivot + ", },");
+    xf.push("\t\t\t\tInput = Input { SourceOp = \"Template\", Source = \"Output\", },");
+    var m = motion || {};
+    if (m.position && m.position.length) {
+      extra += spline("UpasirasiX", motionKeys(m.position, fps, function (d) { return 0.5 + d[0]; }));
+      extra += spline("UpasirasiY", motionKeys(m.position, fps, function (d) { return 0.5 - d[1]; }));
+      extra += "\t\tUpasirasiPath = XYPath {\n\t\t\tInputs = {\n\t\t\t\tX = Input { SourceOp = \"UpasirasiX\", Source = \"Value\", },\n\t\t\t\tY = Input { SourceOp = \"UpasirasiY\", Source = \"Value\", },\n\t\t\t},\n\t\t},\n";
+      xf.push("\t\t\t\tCenter = Input { SourceOp = \"UpasirasiPath\", Source = \"Value\", },");
+    }
+    if (m.scale && m.scale.length) {
+      extra += spline("UpasirasiSize", motionKeys(m.scale, fps, function (v) { return v / 100; }));
+      xf.push("\t\t\t\tSize = Input { SourceOp = \"UpasirasiSize\", Source = \"Value\", },");
+    }
+    if (m.rotation && m.rotation.length) {
+      extra += spline("UpasirasiAngle", motionKeys(m.rotation, fps, function (v) { return -v - spec.tilt; }));
+      xf.push("\t\t\t\tAngle = Input { SourceOp = \"UpasirasiAngle\", Source = \"Value\", },");
+    } else if (spec.tilt) {
+      xf.push("\t\t\t\tAngle = Input { Value = " + num(-spec.tilt) + ", },");
+    }
+    if (m.opacity && m.opacity.length) {
+      extra += spline("UpasirasiOpacity", motionKeys(m.opacity, fps, function (v) { return v / 100; }));
+      [1, 2, 3, 4].forEach(function (n) { inp.push("\t\t\t\tOpacity" + n + " = Input { SourceOp = \"UpasirasiOpacity\", Source = \"Value\", },"); });
+    }
+
+    return "Composition {\n\tTools = {\n" +
+      "\t\tTemplate = TextPlus {\n\t\t\tInputs = {\n" + inp.join("\n") + "\n\t\t\t},\n\t\t},\n" +
+      "\t\tUpasirasi = StyledTextCLS {\n\t\t\tInputs = {\n\t\t\t\tText = Input { Value = " + luaStr(text) + ", },\n" +
+      "\t\t\t\tCharacterLevelStyling = Input {\n\t\t\t\t\tValue = StyledText {\n\t\t\t\t\t\tArray = {\n\t\t\t\t\t\t\t" + cls.join(",\n\t\t\t\t\t\t\t") +
+      "\n\t\t\t\t\t\t},\n\t\t\t\t\t\tValue = \"\"\n\t\t\t\t\t},\n\t\t\t\t},\n\t\t\t},\n\t\t},\n" +
+      extra +
+      "\t\tUpasirasiMove = Transform {\n\t\t\tInputs = {\n" + xf.join("\n") + "\n\t\t\t},\n\t\t},\n" +
+      "\t\tMediaOut1 = Saver {\n\t\t\tInputs = {\n\t\t\t\tIndex = Input { Value = \"0\", },\n\t\t\t\tInput = Input { SourceOp = \"UpasirasiMove\", Source = \"Output\", },\n\t\t\t},\n\t\t},\n" +
+      "\t},\n}\n";
+  }
+
+  api.ppTextTemplateReady = function () {
+    var c = ctx(); if (c.err) return c.err;
+    var t = ensureTextTemplate(c);
+    if (!t) return fail("NO_TEXT_TEMPLATE", "Couldn't find the Text+ template. In the Effects library open Titles, drag a Text+ onto the timeline, then drag that clip into the Media Pool bin “" + TEXT_BIN + "” and try again.");
+    return { ok: true };
+  };
+
+  api.ppTextPlace = function (jobJson) {
+    var c = ctx(); if (c.err) return c.err;
+    var job = JSON.parse(jobJson);
+    if (job.vTrack < 0 || job.vTrack >= trackCount(c, "video")) return fail("BAD_TRACK", "Video track V" + (job.vTrack + 1) + " doesn't exist.");
+    var tpl = ensureTextTemplate(c);
+    if (!tpl) return api.ppTextTemplateReady();
+    var fps = fpsOf(c), placed = 0, failed = [];
+    var dir = job.dir || _path.join(_os.tmpdir(), "upasirasi-text");
+    try { _fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+    job.items.forEach(function (it, i) {
+      var len = Math.max(1, Math.round((it.end - it.start) * fps));
+      var res = [];
+      try {
+        res = arr(c.mp.AppendToTimeline([{ mediaPoolItem: tpl, startFrame: 0, endFrame: len - 1, mediaType: 1, trackIndex: job.vTrack + 1, recordFrame: tlFrame(c, it.start) }]));
+      } catch (e) { failed.push((it.spec.text || "") + ": " + e); return; }
+      if (!res.length) { failed.push((it.spec.text || "") + ": Resolve didn't place it"); return; }
+      var file = _path.join(dir, (job.prefix || "text") + "_" + i + ".comp");
+      var ok = false;
+      try {
+        _fs.writeFileSync(file, textComp(it.spec, len, fps, it.motion), "utf8");
+        ok = !!res[0].ImportFusionComp(file);
+      } catch (e) {}
+      try { res[0].SetName(String(it.spec.text || "Caption").slice(0, 60)); } catch (e) {}
+      try { _fs.unlinkSync(file); } catch (e) {}
+      if (!ok) {
+        try { c.tl.DeleteClips([res[0]]); } catch (e) {}
+        failed.push((it.spec.text || "") + ": the text couldn't be set");
+        return;
+      }
+      placed++;
+    });
+    return { ok: placed > 0 || !job.items.length, placed: placed, failed: failed };
+  };
+
   api.ppAddAudioToTimeline = function (audioPath, trackIndex, timeSec) {
     var c = ctx(); if (c.err) return c.err;
     if (!_fs.existsSync(audioPath)) return fail("AUDIO_MISSING", "Audio file not found: " + audioPath);

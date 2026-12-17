@@ -3,7 +3,7 @@
     <Plugin>
         <Id>io.github.l4km47.upasirasi</Id>
         <Name>Upasirasi</Name>
-        <Version>0.0.7</Version>
+        <Version>0.0.8</Version>
         <Description>Sinhala subtitles: transcribe, edit, style and place captions.</Description>
         <FilePath>main.js</FilePath>
     </Plugin>

@@ -7,3 +7,4 @@
 *.mogrt binary
 *.epr binary
 *.exe binary
+*.drb binary

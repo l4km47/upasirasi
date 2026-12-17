@@ -2266,7 +2266,7 @@ function initMotionGallery(uiPrefs) {
   renderMotionGallery();
 }
 
-var _capSource = "styled", _capTplId = "boldPop", _capOpts = {}, _capWordByWord = true;
+var _capSource = "styled", _capTplId = "boldPop", _capOpts = {}, _capWordByWord = true, _capAsText = false;
 var CAP_SAMPLE = "අපි අද Facebook live එකක් කරමු";
 
 var _capMixOn = false, _capMix = [], _capMixMode = "order";
@@ -2945,6 +2945,10 @@ function initCaptionStyles(uiPrefs) {
   _capWordByWord = uiPrefs.wordByWord !== false;
   $("wordByWordToggle").checked = _capWordByWord;
   $("wordByWordToggle").addEventListener("change", function () { _capWordByWord = this.checked; saveUiPrefs({ wordByWord: _capWordByWord }); renderCapGallery(); });
+  _capAsText = uiPrefs.capAsText === true;
+  $("capAsTextRow").hidden = !HOST.isResolve;
+  $("capAsTextToggle").checked = _capAsText;
+  $("capAsTextToggle").addEventListener("change", function () { _capAsText = this.checked; saveUiPrefs({ capAsText: _capAsText }); });
   $("motionGallery").addEventListener("click", function () { setTimeout(_capPlayPreview, 0); });
   $("capFrameBtn").addEventListener("click", function () { _capGrabFrame(true); });
   $("capResetColors").addEventListener("click", function () { delete _capOpts.color; delete _capOpts.accent; _syncCapControls(); save(); });
@@ -3028,10 +3032,20 @@ async function handleAddStyledCaptions(opts) {
   var mixIds = plain ? [] : _capMixIds(), mixPick = _capMixPicker(mixIds), mixTpls = {};
   mixIds.forEach(function (id) { var t = _capTplFor(id); t.chunk = tpl.chunk; mixTpls[id] = t; });
   var mixFor = mixIds.length > 1 ? function (ci) { return mixTpls[mixPick(ci)]; } : null;
+  var asText = HOST.isResolve && _capAsText;
+  var imgSegs = asText ? segs.filter(function (s) { return s.hook; }) : segs;
   try {
-    var items = await new Promise(function (resolve, reject) {
+    if (asText) {
+      var ready = await callJsx("ppTextTemplateReady()");
+      if (!ready.ok) throw new Error(ready.error || "Couldn't find the Text+ template.");
+      if (!_fontFamilies.length) {
+        label.textContent = "Reading installed fonts…";
+        _fontFamilies = await new Promise(function (resolve) { listInstalledFonts(false, function (err, res) { resolve(!err && res && res.families || []); }); });
+      }
+    }
+    var items = !imgSegs.length ? [] : await new Promise(function (resolve, reject) {
       csRenderJob({
-        segments: segs, tpl: tpl, W: info.w, H: info.h, outDir: outDir, prefix: "SS_" + jobId,
+        segments: imgSegs, tpl: tpl, W: info.w, H: info.h, outDir: outDir, prefix: "SS_" + jobId,
         colors: plain ? {} : _capColors(), scale: plain ? 1 : (_capOpts.scale || 100) / 100, siFonts: fo.siFonts, siLegacy: fo.siLegacy, enFamily: fo.enFamily, siKwFonts: fo.siKwFonts, siKwLegacy: fo.siKwLegacy,
         tplFor: mixFor, speakerOrder: csSpeakerOrder(segs),
         hookTpl: _hookTpl(), hookY: _hook.y / 100, hookMotionFor: _hookMotion, hookAnim: _hook.anim || "build",
@@ -3047,14 +3061,31 @@ async function handleAddStyledCaptions(opts) {
       if (e - s < 0.5 / fps) return;
       placeList.push({ name: path.basename(it.path), path: it.path, start: s, end: e, motion: it.motion, speaker: it.speaker || "", hook: !!it.hook });
     });
+    if (asText) {
+      label.textContent = "Laying out captions…";
+      csTextJob({
+        segments: segs.filter(function (s) { return !s.hook; }), tpl: tpl, W: info.w, H: info.h,
+        colors: plain ? {} : _capColors(), scale: plain ? 1 : (_capOpts.scale || 100) / 100, siFonts: fo.siFonts, siLegacy: fo.siLegacy, enFamily: fo.enFamily, siKwFonts: fo.siKwFonts, siKwLegacy: fo.siKwLegacy,
+        tplFor: mixFor, speakerOrder: csSpeakerOrder(segs), fps: fps, wordReveal: !plain && _capWordByWord,
+        motionFor: motionOn ? function (d) { return currentMotion(d, _capWordByWord); } : null,
+        families: _fontFamilies
+      }).forEach(function (t) {
+        var s = q(t.start), e = q(t.end);
+        if (e - s < 0.5 / fps) return;
+        placeList.push({ text: true, start: s, end: e, spec: t.spec, motion: t.motion, speaker: t.speaker || "", hook: false });
+      });
+    }
     if (!placeList.length) throw new Error("No captions to place.");
     total = placeList.length;
     if (run.cancel) throw { stopped: true };
 
     var binName = "Upasirasi Captions";
-    label.textContent = "Importing " + placeList.length + " caption images…";
-    var imp = await callJsx("ppCaptionImport('" + esc(JSON.stringify(placeList.map(function (p) { return p.path; }))) + "','" + esc(binName) + "')");
-    if (!imp.ok) throw new Error(imp.error || "Import failed.");
+    var imgCount = placeList.filter(function (p) { return !p.text; }).length;
+    if (imgCount) {
+      label.textContent = "Importing " + imgCount + " caption images…";
+      var imp = await callJsx("ppCaptionImport('" + esc(JSON.stringify(placeList.filter(function (p) { return !p.text; }).map(function (p) { return p.path; }))) + "','" + esc(binName) + "')");
+      if (!imp.ok) throw new Error(imp.error || "Import failed.");
+    }
 
     var failed = [], motionWarn = "";
     var groups = plan.voices.map(function (v) {
@@ -3082,12 +3113,19 @@ async function handleAddStyledCaptions(opts) {
       for (var i = 0; i < laneItems.length; i += 20) {
         if (run.cancel) throw { stopped: true };
         label.textContent = "Placing " + (multi ? vName(groups[gj].voice) + " " : "") + "captions on V" + (tr + 1) + "… " + (placed + Math.min(i + 20, laneItems.length)) + " / " + placeList.length;
-        var batch = laneItems.slice(i, i + 20).map(function (p) { return { name: p.name, start: p.start, end: p.end, motion: p.motion }; });
-        var r = await callJsx("ppCaptionPlace('" + esc(JSON.stringify({ binName: binName, vTrack: tr, motionOn: motionOn || hookCount > 0, items: batch })) + "')");
-        if (!r.ok && !r.placed) throw new Error(r.error || (r.failed && r.failed[0]) || "Couldn't place the captions.");
-        placed += r.placed || 0;
-        failed = failed.concat(r.failed || []);
-        if (r.motionWarn && !motionWarn) motionWarn = r.motionWarn;
+        var chunk = laneItems.slice(i, i + 20);
+        var imgBatch = chunk.filter(function (p) { return !p.text; }).map(function (p) { return { name: p.name, start: p.start, end: p.end, motion: p.motion }; });
+        var txtBatch = chunk.filter(function (p) { return p.text; }).map(function (p) { return { start: p.start, end: p.end, spec: p.spec, motion: p.motion }; });
+        var calls = [];
+        if (imgBatch.length) calls.push("ppCaptionPlace('" + esc(JSON.stringify({ binName: binName, vTrack: tr, motionOn: motionOn || hookCount > 0, items: imgBatch })) + "')");
+        if (txtBatch.length) calls.push("ppTextPlace('" + esc(JSON.stringify({ vTrack: tr, prefix: "SS_" + jobId, items: txtBatch })) + "')");
+        for (var ci2 = 0; ci2 < calls.length; ci2++) {
+          var r = await callJsx(calls[ci2]);
+          if (!r.ok && !r.placed) throw new Error(r.error || (r.failed && r.failed[0]) || "Couldn't place the captions.");
+          placed += r.placed || 0;
+          failed = failed.concat(r.failed || []);
+          if (r.motionWarn && !motionWarn) motionWarn = r.motionWarn;
+        }
       }
     }
     _animEnd();
@@ -3102,7 +3140,8 @@ async function handleAddStyledCaptions(opts) {
     msg += motionWarn ? ". Some keyframes couldn't be added (" + motionWarn + ")." : ".";
     if (failed.length) msg += " " + failed.length + " couldn't be placed (" + failed[0] + ").";
     if (hookCount) msg += " " + hookCount + " hook line" + (hookCount === 1 ? "" : "s") + " in the \u201c" + _hookTpl().name + "\u201d hook style.";
-    msg += " The images are in the project bin “" + binName + "” and on disk in " + outDir + ".";
+    if (asText) msg += " Each caption is a Text+ title: click one to edit its text, font and colours in the Inspector.";
+    if (imgCount) msg += " The images are in the project bin “" + binName + "” and on disk in " + outDir + ".";
     animShowSuccess(msg);
   } catch (e) {
     _animEnd();
