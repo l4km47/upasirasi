@@ -253,6 +253,11 @@
             <button type="button" id="rvDiscardBtn" class="btn btn-outline btn-sm">Discard</button>
           </div>
         </div>
+        <div class="row-between" id="histRow" style="display:none;">
+          <div class="select-wrap" style="flex:1;min-width:0;"><select id="histSelect" class="input" aria-label="Saved transcripts for this timeline"></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+          <button type="button" id="histOpenBtn" class="btn btn-sm">Open</button>
+          <button type="button" id="histDelBtn" class="btn btn-outline btn-sm">Delete</button>
+        </div>
         <div class="empty" id="reviewEmpty">
           <svg class="i i-xl"><use href="#i-file-text"/></svg>
           <div class="empty-title">No subtitles yet</div>
@@ -435,6 +440,21 @@
 
       <div class="anim-pane flex flex-col gap-3" data-apane="hook" hidden>
         <p class="hint">Tick <b>Hook</b> on a line in Review. Those lines are drawn in the hook style below instead of the caption style, at their own time.</p>
+        <div class="flex flex-col gap-2" id="shBox">
+          <div class="row-between">
+            <span class="lbl">Smart hooks</span>
+            <div class="flex gap-2">
+              <button type="button" class="btn btn-primary btn-sm" id="shFindBtn">Find hooks</button>
+              <button type="button" class="btn btn-outline btn-sm" id="shClearBtn">Clear AI hooks</button>
+            </div>
+          </div>
+          <p class="hint">AI marks the strongest lines as hooks and picks a style and keyword for each. Uses Gemini when a key is saved, simple rules otherwise. Check them in Review.</p>
+          <label class="lbl" for="shGap">At most one hook every <span id="shGapVal" class="text-muted"></span></label>
+          <input type="range" id="shGap" min="10" max="60" step="5" value="20" />
+          <label class="row-between"><span class="hint">Mix hook styles</span><input type="checkbox" class="switch" id="shMix" checked /></label>
+          <label class="row-between"><span class="hint">Shorter hook text</span><input type="checkbox" class="switch" id="shTrim" checked /></label>
+          <p class="hint" id="shStatus"></p>
+        </div>
         <div class="row-between">
           <span class="lbl" id="hookCount">No lines marked yet.</span>
           <button type="button" class="btn btn-outline btn-sm" id="hookOpenEditor">Mark lines in Review</button>
@@ -962,7 +982,7 @@
         <div class="about">
           <div class="mark mark-lg" aria-hidden="true">උ</div>
           <div class="about-name">Upasirasi</div>
-          <div class="hint" id="aboutVersion">Version 0.0.8</div>
+          <div class="hint" id="aboutVersion">Version 0.0.9</div>
         </div>
         <div class="sec">
           <span class="sec-label">Source</span>
@@ -1008,6 +1028,7 @@
             <button type="button" id="srtPoolBtn" class="btn btn-outline" style="display:none;" title="Put an SRT file in the Media Pool to drag onto Resolve's subtitle track">SRT to Media Pool</button>
             <button type="button" id="applyBtn" class="btn btn-primary">Add subtitle track</button>
             <button type="button" id="addAnimBtn" class="btn btn-primary">Add to timeline<span class="btn-meta">on <span id="trackBtnLabel">V2</span></span></button>
+            <button type="button" id="animPauseBtn" class="btn btn-outline" style="display:none;">Pause</button>
           </div>
         </div>
       </footer>
@@ -1033,6 +1054,9 @@
   <script src="js/review.js"></script>
   <script src="js/localasr.js"></script>
   <script src="js/voicetiming.js"></script>
+  <script src="js/silence.js"></script>
+  <script src="js/history.js"></script>
+  <script src="js/smarthooks.js"></script>
   <script src="js/elevenlabs.js"></script>
   <script src="js/fontscan.js"></script>
   <script src="js/captionstyles.js"></script>

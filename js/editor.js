@@ -111,6 +111,7 @@ function autosavePath(extensionRoot) {
 function writeAutosave(extensionRoot, segments) {
   try {
     _edFs.writeFileSync(autosavePath(extensionRoot), JSON.stringify({ savedAt: Date.now(), segments: segments }));
+    if (typeof histAutosave === "function") histAutosave(segments);
     return true;
   } catch (e) { return false; }
 }

@@ -1310,7 +1310,7 @@ function csChunks(segments, tpl) {
   segments.forEach(function (seg) {
     var words = String(seg.text || "").split(/\s+/).filter(Boolean);
     if (!words.length || !(seg.end > seg.start)) return;
-    if (seg.hook) { out.push({ start: seg.start, end: seg.end, words: words, hook: true }); return; }
+    if (seg.hook) { out.push({ start: seg.start, end: seg.end, words: seg.hookText ? String(seg.hookText).split(/\s+/).filter(Boolean) : words, hook: true, hookTpl: seg.hookStyle && csHookById(seg.hookStyle) || null }); return; }
     var wt = seg.words && seg.words.length === words.length && seg.words.every(function (w, k) { return w.text === words[k] && w.end >= w.start; }) ? seg.words : null;
     var n = tpl.chunk > 0 ? Math.ceil(words.length / tpl.chunk) : 1;
     var per = Math.ceil(words.length / n);
@@ -1517,7 +1517,7 @@ function _csRenderHookFrames(ctx, canvas, W, H, st, job, fps) {
 }
 
 function _csHookState(c, ci, job) {
-  return { hook: true, cap: c, ci: ci, tpl: job.hookTpl || HOOK_TEMPLATES[0],
+  return { hook: true, cap: c, ci: ci, tpl: c.hookTpl || job.hookTpl || HOOK_TEMPLATES[0],
     motion: job.hookMotionFor ? job.hookMotionFor(c.end - c.start) : null };
 }
 

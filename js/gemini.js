@@ -614,6 +614,15 @@ function _wav16Slice(buf, s, e) {
 
 var PIECE_PARALLEL = 3;
 
+function _pieceSec(v) {
+  if (typeof v === "number") return v;
+  var t = String(v == null ? "" : v).trim();
+  if (/^\d+(\.\d+)?$/.test(t)) return +t;
+  var m = /^(?:(\d+):)?(\d+):(\d+(?:[.,]\d+)?)$/.exec(t);
+  if (m) return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + parseFloat(m[3].replace(",", "."));
+  return NaN;
+}
+
 function transcribePieces(opts, onDone, onError) {
   var apiKey = opts.apiKey, pieces = opts.pieces || [];
   var onProgress = opts.onProgress || function () {};
@@ -676,11 +685,22 @@ function transcribePieces(opts, onDone, onError) {
         used[model] = (used[model] || 0) + 1;
         var lg = String((parsed && parsed.language) || "").trim();
         if (lg) langs[lg] = (langs[lg] || 0) + 1;
-        results[i] = raw.map(function (r) {
-          var a = p.s + Number(r.start_time), b = p.s + Number(r.end_time);
-          if (!isFinite(a)) a = p.speechStart;
-          if (!isFinite(b) || b <= a) b = Math.min(p.e, a + 1);
-          a = Math.max(p.s, Math.min(p.e, a)); b = Math.max(a + 0.1, Math.min(p.e, b));
+        var dur = p.e - p.s, ts = raw.map(function (r) { return [_pieceSec(r.start_time), _pieceSec(r.end_time)]; });
+        var big = ts.filter(function (t) { return t[0] > dur + 1; }).length;
+        if (big && big >= ts.length / 2) {
+          var abs = ts.every(function (t) { return !isFinite(t[0]) || (t[0] >= p.s - 1 && t[0] <= p.e + 1); });
+          var ms = ts.every(function (t) { return !isFinite(t[0]) || t[0] / 1000 <= dur + 1; });
+          ts = ts.map(function (t) { return abs ? [t[0] - p.s, t[1] - p.s] : ms ? [t[0] / 1000, t[1] / 1000] : [NaN, NaN]; });
+        }
+        var bad = ts.map(function (t) { return !isFinite(t[0]) || t[0] < -0.5 || t[0] > dur + 0.5; });
+        var weights = raw.map(function (r) { return Math.max(1, String(r.sinhala_text || r.text || "").length); }), wsum = weights.reduce(function (x, y) { return x + y; }, 0), acc = 0;
+        var even = raw.map(function (r, k) { var a0 = acc / wsum; acc += weights[k]; return [p.speechStart - p.s + a0 * (p.speechEnd - p.speechStart), p.speechStart - p.s + acc / wsum * (p.speechEnd - p.speechStart)]; });
+        if (bad.filter(Boolean).length > raw.length / 2) bad = bad.map(function () { return true; });
+        results[i] = raw.map(function (r, k) {
+          var t = bad[k] ? even[k] : ts[k];
+          var a = p.s + t[0], b = p.s + t[1];
+          if (!isFinite(b) || b <= a) b = Math.min(p.e, a + Math.max(0.6, even[k][1] - even[k][0]));
+          a = Math.max(p.s, Math.min(p.e - 0.1, a)); b = Math.max(a + 0.1, Math.min(p.e, b));
           var spk = String(r.speaker || "").trim();
           if (p.voices.indexOf(spk) < 0) spk = p.voices.length === 1 ? p.voices[0] : "";
           return { start: a, end: b, text: String(r.sinhala_text || r.text || "").trim(), speaker: spk, piece: i };

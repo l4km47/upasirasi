@@ -354,7 +354,8 @@
 
   api.ppHasActiveSequence = function () {
     var c = ctx(); if (c.err) return c.err;
-    return { ok: true, name: c.tl.GetName() };
+    var pn = ""; try { pn = c.p.GetName(); } catch (e) {}
+    return { ok: true, name: c.tl.GetName(), project: pn };
   };
 
   api.ppExportAudio = function (outputPath) { return renderAudio(outputPath, -1); };
@@ -472,30 +473,52 @@
     if (!folder) return fail("IMPORT_FALSE", "Couldn't create the bin “" + binName + "”.");
     var items = importInto(c, folder, paths);
     if (!items.length) return fail("IMPORT_FALSE", "Resolve couldn't import the caption images.");
-    return { ok: true, count: arr(folder.GetClipList()).length };
+    var byName = _capBins[binName] || (_capBins[binName] = {});
+    items.forEach(function (it) { try { byName[it.GetName()] = it; } catch (e) {} });
+    return { ok: true, count: items.length };
   };
+
+  var _capBins = {};
+  function capClips(c, binName, names) {
+    var byName = _capBins[binName] || {};
+    if (names.some(function (n) { return !byName[n]; })) {
+      arr(binFolder(c, binName).GetClipList()).forEach(function (it) { try { var n = it.GetName(); if (!byName[n]) byName[n] = it; } catch (e) {} });
+      _capBins[binName] = byName;
+    }
+    return byName;
+  }
 
   api.ppCaptionPlace = function (jobJson) {
     var c = ctx(); if (c.err) return c.err;
     var job = JSON.parse(jobJson);
     if (job.vTrack < 0 || job.vTrack >= trackCount(c, "video")) return fail("BAD_TRACK", "Video track V" + (job.vTrack + 1) + " doesn't exist.");
-    var byName = {};
-    arr(binFolder(c, job.binName).GetClipList()).forEach(function (it) { try { byName[it.GetName()] = it; } catch (e) {} });
+    var byName = capClips(c, job.binName, job.items.map(function (it) { return it.name; }));
 
-    var fps = fpsOf(c), placed = 0, failed = [], short = 0;
+    var fps = fpsOf(c), placed = 0, failed = [], short = 0, todo = [];
     job.items.forEach(function (it) {
       var mpi = byName[it.name];
       if (!mpi) { failed.push(it.name + ": not in bin"); return; }
-      var len = Math.max(1, Math.round((it.end - it.start) * fps));
-      var res = [], marked = false;
+      var len = Math.max(1, Math.round((it.end - it.start) * fps)), marked = false;
       try { marked = mpi.SetMarkInOut(0, len - 1) === true; } catch (e) {}
       var info = { mediaPoolItem: mpi, mediaType: 1, trackIndex: job.vTrack + 1, recordFrame: tlFrame(c, it.start) };
       if (!marked) { info.startFrame = 0; info.endFrame = len - 1; }
-      try {
-        res = arr(c.mp.AppendToTimeline([info]));
-      } catch (e) { failed.push(it.name + ": " + e); return; }
-      if (!res.length) { failed.push(it.name + ": Resolve didn't place it"); return; }
-      try { if (res[0].GetDuration() < len) short++; } catch (e) {}
+      todo.push({ it: it, info: info, len: len });
+    });
+    var res = [];
+    if (todo.length) {
+      try { res = arr(c.mp.AppendToTimeline(todo.map(function (t) { return t.info; }))); } catch (e) { res = []; }
+    }
+    var at = {};
+    res.forEach(function (r) { try { at[r.GetStart()] = r; } catch (e) {} });
+    todo.forEach(function (t, k) {
+      var got = res.length === todo.length ? res[k] : at[t.info.recordFrame];
+      if (!got) {
+        var one = [];
+        try { one = arr(c.mp.AppendToTimeline([t.info])); } catch (e) { failed.push(t.it.name + ": " + e); return; }
+        if (!one.length) { failed.push(t.it.name + ": Resolve didn't place it"); return; }
+        got = one[0];
+      }
+      if (k === 0 || short) { try { if (got.GetDuration() < t.len) short++; } catch (e) {} }
       placed++;
     });
     var warn = [];
@@ -750,6 +773,15 @@
   api.ppListAnimationTemplates = function () { return fail("NOT_IN_RESOLVE", MOGRT_NOTE); };
   api.ppAddAnimatedSubtitles = function () { return fail("NOT_IN_RESOLVE", MOGRT_NOTE); };
 
+  function paint() {
+    return new Promise(function (resolve) {
+      var done = false;
+      var go = function () { if (done) return; done = true; setTimeout(resolve, 0); };
+      try { requestAnimationFrame(go); } catch (e) {}
+      setTimeout(go, 60);
+    });
+  }
+
   function call(fnCall) {
     var m = /^\s*(pp\w+)\s*\(([\s\S]*)\)\s*;?\s*$/.exec(fnCall || "");
     if (!m || typeof api[m[1]] !== "function") {
@@ -759,7 +791,7 @@
 
     try { args = new Function("return [" + m[2] + "];")(); }
     catch (e) { return Promise.resolve(fail("BAD_CALL", "Couldn't read the call arguments: " + e)); }
-    return Promise.resolve()
+    return paint()
       .then(function () { return api[m[1]].apply(null, args); })
       .catch(function (e) { return fail("RESOLVE_ERR", String(e && e.message || e)); });
   }

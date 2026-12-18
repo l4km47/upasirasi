@@ -885,6 +885,9 @@ function copySegment(s) {
   var o = { id: s.id, start: s.start, end: s.end, text: s.text };
   if (s.speaker) o.speaker = s.speaker;
   if (s.hook) o.hook = true;
+  if (s.hookBy) o.hookBy = s.hookBy;
+  if (s.hookStyle) o.hookStyle = s.hookStyle;
+  if (s.hookText) o.hookText = s.hookText;
   if (s.words && s.words.length) o.words = s.words.map(function (w) { return { text: w.text, start: w.start, end: w.end }; });
   return o;
 }
@@ -1012,6 +1015,17 @@ async function handleGenerate() {
     markStep("export", "done");
     setProgress(35, "Audio exported.");
 
+    var origAudioPath = audioPath, squeeze = null;
+    try {
+      var rawBuf = fs.readFileSync(audioPath);
+      squeeze = silenceMap(rawBuf);
+      if (squeeze) {
+        audioPath = origAudioPath.replace(/\.wav$/i, "") + "_speech.wav";
+        fs.writeFileSync(audioPath, silenceCompact(rawBuf, squeeze));
+      }
+      rawBuf = null;
+    } catch (e) { squeeze = null; audioPath = origAudioPath; }
+
     var actualAudioDuration = readWavDurationSeconds(audioPath);
 
     markStep("upload", "active");
@@ -1089,24 +1103,30 @@ async function handleGenerate() {
             segs = spkInfo.segments.map(function (s, i) { s.id = i + 1; return s; });
           }
 
+          if (squeeze) {
+            segs = silenceRestore(segs, squeeze.map).map(function (s, i) { s.id = i + 1; return s; });
+          }
+
           if (timelineOffset > 0) {
             segs = segs.map(function (s) { return shiftSegment(s, timelineOffset); });
           }
 
           sourceSegments = segs.map(copySegment);
 
+          if (squeeze) { try { fs.unlinkSync(audioPath); } catch (e) {} }
           try {
             var stableAudioPath = path.join(os.tmpdir(), "sinhala_editor_audio.wav");
-            fs.copyFileSync(audioPath, stableAudioPath);
-            fs.unlinkSync(audioPath);
+            fs.copyFileSync(origAudioPath, stableAudioPath);
+            fs.unlinkSync(origAudioPath);
             lastTranscribedAudioPath = stableAudioPath;
             clearAutosave(extensionRoot);
-          } catch (e) { try { fs.unlinkSync(audioPath); } catch (e2) {} }
+          } catch (e) { try { fs.unlinkSync(origAudioPath); } catch (e2) {} }
 
           function finish(finalSegs, lang, translateError) {
             setProgress(100, "Done");
             currentSegments = finalSegs;
             currentSubtitleLang = lang.code;
+            try { histNew(finalSegs, { source: sourceVal === "selection" ? "selected clip" : sourceVal === "inout" ? "In/Out" : "A" + (parseInt(sourceVal, 10) + 1), engine: engineLabel, lang: lang.name }); } catch (e) {}
             $("revertAllUniBtn").style.display = "none";
             $("convAllHint").textContent = "";
             $("translateHint").textContent = "";
@@ -1166,7 +1186,7 @@ async function handleGenerate() {
             }
           );
         };
-      var onErr = function (err) { if (wav16) { try { fs.unlinkSync(wav16); } catch (e) {} } showErrorBanner({ error: err.message }); resolve(); };
+      var onErr = function (err) { if (wav16) { try { fs.unlinkSync(wav16); } catch (e) {} } if (squeeze) { try { fs.unlinkSync(audioPath); } catch (e) {} } showErrorBanner({ error: err.message }); resolve(); };
       var segsDone = onSegs;
       onSegs = function (segs, info) {
         if (wav16) { try { fs.unlinkSync(wav16); } catch (e) {} }
@@ -1661,15 +1681,31 @@ function _animBegin() {
   b.classList.add("is-stop");
   if (b.firstChild && b.firstChild.nodeType === 3) b.firstChild.nodeValue = "Stop";
   b.title = "Stop placing captions (the ones already placed stay on the timeline)";
+  var pb = $("animPauseBtn"); if (pb) { pb.style.display = ""; pb.textContent = "Pause"; }
   return _animRun;
 }
 function _animEnd() {
   _animRun = null;
+  var pb = $("animPauseBtn"); if (pb) pb.style.display = "none";
   var b = $("addAnimBtn");
   b.classList.remove("is-stop"); b.disabled = false; b.title = "";
   if (b.firstChild && b.firstChild.nodeType === 3) b.firstChild.nodeValue = "Add to timeline";
 }
+function _animPauseClicked() {
+  if (!_animRun) return;
+  _animRun.paused = !_animRun.paused;
+  $("animPauseBtn").textContent = _animRun.paused ? "Resume" : "Pause";
+  if (_animRun.paused) $("animProgressLabel").textContent = "Pausing after the current step…";
+}
+async function _animHold(run, label) {
+  if (!run.paused || run.cancel) return;
+  var was = label.textContent;
+  label.textContent = "Paused. Press Resume to carry on.";
+  while (run.paused && !run.cancel) await new Promise(function (r) { setTimeout(r, 200); });
+  label.textContent = was;
+}
 function _animStopClicked() {
+  if (_animRun) _animRun.paused = false;
   if (!_animRun) return;
   _animRun.cancel = true;
   var b = $("addAnimBtn");
@@ -2330,7 +2366,7 @@ async function _placeHookLines(segs, vTrack) {
   var fps = info.fps > 0 ? info.fps : 30, q = function (t) { return Math.round(t * fps) / fps; };
   var items = await new Promise(function (resolve, reject) {
     csRenderJob({
-      segments: segs.map(function (s) { return { start: s.start, end: s.end, text: _segUni(s), hook: true }; }),
+      segments: segs.map(function (s) { return { start: s.start, end: s.end, text: _segUni(s), hook: true, hookText: s.hookText || "", hookStyle: s.hookStyle || "" }; }),
       tpl: CAPTION_TEMPLATES[0], W: info.w, H: info.h, outDir: outDir, prefix: "SS_" + jobId, colors: {}, scale: 1,
       siFonts: fo.siFonts, siLegacy: fo.siLegacy, enFamily: fo.enFamily, siKwFonts: fo.siKwFonts, siKwLegacy: fo.siKwLegacy, fps: fps,
       hookTpl: _hookTpl(), hookY: _hook.y / 100, hookMotionFor: _hookMotion, hookAnim: _hook.anim || "build"
@@ -2387,7 +2423,7 @@ function refreshHookInfo() {
   h.slice(0, 5).forEach(function (s) {
     var d = document.createElement("div"); d.className = "hook-line";
     var b = document.createElement("b"); b.textContent = s.start.toFixed(1) + "s";
-    d.appendChild(b); d.appendChild(document.createTextNode(_segUni(s)));
+    d.appendChild(b); d.appendChild(document.createTextNode((s.hookText ? s.hookText.replace(/\*/g, "") : _segUni(s)) + (s.hookStyle && csHookById(s.hookStyle) ? "  [" + csHookById(s.hookStyle).name + "]" : "")));
     box.appendChild(d);
   });
   if (h.length > 5) { var m = document.createElement("p"); m.className = "hint"; m.textContent = "+ " + (h.length - 5) + " more"; box.appendChild(m); }
@@ -2934,6 +2970,9 @@ function initCaptionStyles(uiPrefs) {
     b.addEventListener("click", function () { _capMixMode = b.getAttribute("data-mix"); saveUiPrefs({ capMixMode: _capMixMode }); renderCapGallery(); });
   });
   try { initHook(uiPrefs); } catch (e) { console.error("hook:", e); }
+  try { initHistory(); } catch (e) { console.error("history:", e); }
+  try { initSmartHooks(); } catch (e) { console.error("smart hooks:", e); }
+  $("animPauseBtn").addEventListener("click", _animPauseClicked);
   document.querySelectorAll("#capSourceSeg .seg-btn").forEach(function (b) {
     b.addEventListener("click", function () { selectCapSource(b.getAttribute("data-src")); saveUiPrefs({ capSource: _capSource }); });
   });
@@ -2982,7 +3021,7 @@ async function handleAddStyledCaptions(opts) {
   var info = await callJsx("ppGetFrameInfo()");
   if (!info.ok) { animShowError(info.error || "Open a sequence first."); return; }
   var segs = currentSegments.map(function (s) {
-    var o = { start: s.start, end: s.end, text: s.uniText != null ? s.uniText : s.text, hook: !plain && !!s.hook, speaker: s.speaker || "" };
+    var o = { start: s.start, end: s.end, text: s.uniText != null ? s.uniText : s.text, hook: !plain && !!s.hook, speaker: s.speaker || "", hookText: s.hookText || "", hookStyle: s.hookStyle || "" };
     if (s.words && s.words.length) o.words = s.words;
     return o;
   });
@@ -3082,9 +3121,14 @@ async function handleAddStyledCaptions(opts) {
     var binName = "Upasirasi Captions";
     var imgCount = placeList.filter(function (p) { return !p.text; }).length;
     if (imgCount) {
-      label.textContent = "Importing " + imgCount + " caption images…";
-      var imp = await callJsx("ppCaptionImport('" + esc(JSON.stringify(placeList.filter(function (p) { return !p.text; }).map(function (p) { return p.path; }))) + "','" + esc(binName) + "')");
-      if (!imp.ok) throw new Error(imp.error || "Import failed.");
+      var imgPaths = placeList.filter(function (p) { return !p.text; }).map(function (p) { return p.path; });
+      for (var ii = 0; ii < imgPaths.length; ii += 150) {
+        await _animHold(run, label);
+        if (run.cancel) throw { stopped: true };
+        label.textContent = "Importing caption images… " + Math.min(ii + 150, imgPaths.length) + " / " + imgPaths.length;
+        var imp = await callJsx("ppCaptionImport('" + esc(JSON.stringify(imgPaths.slice(ii, ii + 150))) + "','" + esc(binName) + "')");
+        if (!imp.ok) throw new Error(imp.error || "Import failed.");
+      }
     }
 
     var failed = [], motionWarn = "";
@@ -3111,8 +3155,9 @@ async function handleAddStyledCaptions(opts) {
       var laneItems = groups[gj].items.filter(function (p) { return p.sub === ln; });
       var tr = groups[gj].tracks[ln];
       for (var i = 0; i < laneItems.length; i += 20) {
+        await _animHold(run, label);
         if (run.cancel) throw { stopped: true };
-        label.textContent = "Placing " + (multi ? vName(groups[gj].voice) + " " : "") + "captions on V" + (tr + 1) + "… " + (placed + Math.min(i + 20, laneItems.length)) + " / " + placeList.length;
+        label.textContent = "Placing " + (multi ? vName(groups[gj].voice) + " " : "") + "captions on V" + (tr + 1) + "… " + Math.min(placeList.length, placed + Math.min(20, laneItems.length - i)) + " / " + placeList.length;
         var chunk = laneItems.slice(i, i + 20);
         var imgBatch = chunk.filter(function (p) { return !p.text; }).map(function (p) { return { name: p.name, start: p.start, end: p.end, motion: p.motion }; });
         var txtBatch = chunk.filter(function (p) { return p.text; }).map(function (p) { return { start: p.start, end: p.end, spec: p.spec, motion: p.motion }; });

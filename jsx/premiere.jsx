@@ -42,7 +42,8 @@ function _seq() { return (app.project && app.project.activeSequence) ? app.proje
 function ppHasActiveSequence() {
   var s = _seq();
   if (!s) return _res({ ok: false, code: "NO_SEQ", error: "No active sequence. Open a timeline and click on it first." });
-  return _res({ ok: true, name: s.name });
+  var pp = ""; try { pp = app.project.path || ""; } catch (e) {}
+  return _res({ ok: true, name: s.name, project: pp });
 }
 
 function ppExportAudio(outputPath, presetPath) {

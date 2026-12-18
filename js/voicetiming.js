@@ -342,7 +342,7 @@ function assignSpeakers(segs, turns, duration, spans) {
   return { segments: out, voices: n, split: split };
 }
 
-var VT_PIECE_MAX = 12;
+var VT_PIECE_MAX = 7;
 var VT_PIECE_GAP = 1.2;
 var VT_PIECE_PAD = 0.25;
 
