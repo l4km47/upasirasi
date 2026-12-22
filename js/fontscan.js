@@ -87,7 +87,16 @@ function _fontTables(fd, base) {
   return t;
 }
 
-function _fontNames(fd, tbl) {
+function _fontInstanceIds(fd, tbl) {
+  if (!tbl) return [];
+  var b = _rd(fd, tbl.off, Math.min(tbl.len, 64 * 1024)), ids = [];
+  var at = b.readUInt16BE(4) + b.readUInt16BE(8) * b.readUInt16BE(10), n = b.readUInt16BE(12), size = b.readUInt16BE(14);
+  for (var i = 0; i < n && at + i * size + 2 <= b.length; i++) ids.push(b.readUInt16BE(at + i * size));
+  return ids;
+}
+
+function _fontNames(fd, tbl, more) {
+  more = more || [];
   var b = _rd(fd, tbl.off, Math.min(tbl.len, 256 * 1024));
   var count = b.readUInt16BE(2), strOff = b.readUInt16BE(4), best = {};
   for (var i = 0; i < count; i++) {
@@ -95,7 +104,7 @@ function _fontNames(fd, tbl) {
     if (r + 12 > b.length) break;
     var plat = b.readUInt16BE(r), enc = b.readUInt16BE(r + 2), lang = b.readUInt16BE(r + 4), id = b.readUInt16BE(r + 6);
     var len = b.readUInt16BE(r + 8), off = strOff + b.readUInt16BE(r + 10);
-    if ([1, 2, 4, 6, 16, 17].indexOf(id) < 0 || off + len > b.length) continue;
+    if (([1, 2, 4, 6, 16, 17].indexOf(id) < 0 && more.indexOf(id) < 0) || off + len > b.length) continue;
     var score, s;
     if (plat === 3 || plat === 0) {
       score = (plat === 3 && lang === 0x409) ? 3 : 2;
@@ -106,7 +115,7 @@ function _fontNames(fd, tbl) {
     if (!best[id] || best[id].score < score) best[id] = { score: score, s: s.replace(/\0/g, "").trim() };
   }
   var g = function (id) { return best[id] ? best[id].s : ""; };
-  return { family: g(16) || g(1), style: g(17) || g(2) || "Regular", full: g(4), ps: g(6) };
+  return { family: g(16) || g(1), style: g(17) || g(2) || "Regular", full: g(4), ps: g(6), named: more.map(g).filter(Boolean) };
 }
 
 function _fontCovers(fd, tbl, cps) {
@@ -170,11 +179,11 @@ function _fontReadFile(file) {
       try {
         var t = _fontTables(fd, base);
         if (!t.name || !t.cmap) return;
-        var nm = _fontNames(fd, t.name);
+        var nm = _fontNames(fd, t.name, _fontInstanceIds(fd, t.fvar));
         if (!nm.family || !nm.ps || nm.family.charAt(0) === ".") return;
         var cov = _fontCovers(fd, t.cmap, [_FONT_SI, _FONT_SI2, _FONT_A, _FONT_A2]);
         var legacy = !cov[_FONT_SI] && _FONT_LEGACY.test(nm.family) && cov[_FONT_A2];
-        out.push({ family: nm.family, style: nm.style, ps: nm.ps,
+        out.push({ family: nm.family, style: nm.style, ps: nm.ps, named: nm.named,
           sinhala: !!(cov[_FONT_SI] && cov[_FONT_SI2]) || legacy, latin: !!(cov[_FONT_A] && cov[_FONT_A2]) && !legacy, legacy: legacy });
       } catch (e) {}
     });
@@ -199,7 +208,7 @@ function listInstalledFonts(force, cb) {
   (function batch() {
     var stop = Date.now() + 40;
     while (i < files.length && Date.now() < stop) {
-      var f = files[i++], k = f.path + "|" + f.size + "|" + Math.round(f.mtime);
+      var f = files[i++], k = f.path + "|" + f.size + "|" + Math.round(f.mtime) + "|2";
       if (cache[k]) { next[k] = cache[k]; continue; }
       try { next[k] = _fontReadFile(f.path); } catch (e) { next[k] = []; }
     }
@@ -208,8 +217,9 @@ function listInstalledFonts(force, cb) {
     var fams = {};
     Object.keys(next).forEach(function (k) {
       next[k].forEach(function (f) {
-        var F = fams[f.family] || (fams[f.family] = { family: f.family, sinhala: false, latin: false, legacy: false, styles: [] });
+        var F = fams[f.family] || (fams[f.family] = { family: f.family, sinhala: false, latin: false, legacy: false, styles: [], named: [] });
         F.sinhala = F.sinhala || f.sinhala; F.latin = F.latin || f.latin; F.legacy = F.legacy || f.legacy;
+        (f.named || []).forEach(function (n) { if (F.named.indexOf(n) < 0) F.named.push(n); });
         if (!F.styles.some(function (s) { return s.ps === f.ps; })) F.styles.push({ style: f.style, ps: f.ps });
       });
     });

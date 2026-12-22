@@ -43,13 +43,31 @@ function splitSegmentAtWord(segment, splitIndex) {
   var second = { id: segment.id + 0.5, start: secondWords[0].start, end: secondWords[secondWords.length - 1].end,
     text: secondWords.map(function (w) { return w.text; }).join(" "), words: secondWords, speaker: segment.speaker, hook: !!segment.hook };
 
+  if (segment.hc && typeof hcCloneMeta === "function") {
+    first.hc = hcCloneMeta(segment.hc);
+    second.hc = hcCloneMeta(segment.hc);
+    second.hc.words = second.hc.words.slice(splitIndex);
+    first.hc.words = first.hc.words.slice(0, splitIndex);
+  }
+
   return [first, second];
 }
 
 function mergeSegments(segA, segB) {
   ensureWords(segA); ensureWords(segB);
   var words = segA.words.concat(segB.words);
-  return {
+  var hc = null;
+  if ((segA.hc || segB.hc) && typeof hcCloneMeta === "function") {
+    var pad = function (seg) {
+      var c = hcCloneMeta(seg.hc) || { by: "", mode: "normal", broll: false, words: [] };
+      while (c.words.length < seg.words.length) c.words.push({ color: "white", big: false, italic: false, underline: false, tilt: false });
+      c.words = c.words.slice(0, seg.words.length);
+      return c;
+    };
+    var ha = pad(segA), hb = pad(segB);
+    hc = { by: ha.by || hb.by, mode: ha.mode, broll: ha.mode !== "black" && (ha.broll || hb.broll), cut: !!(ha.cut || hb.cut), zoom: !!(ha.zoom || hb.zoom), words: ha.words.concat(hb.words) };
+  }
+  var merged = {
     id: segA.id,
     start: Math.min(segA.start, segB.start),
     end: Math.max(segA.end, segB.end),
@@ -58,6 +76,8 @@ function mergeSegments(segA, segB) {
     speaker: segA.speaker || segB.speaker,
     hook: !!(segA.hook || segB.hook)
   };
+  if (hc) merged.hc = hc;
+  return merged;
 }
 
 function findReplaceAll(segments, findText, replaceText) {
@@ -68,6 +88,7 @@ function findReplaceAll(segments, findText, replaceText) {
     var newText = seg.text.replace(re, function (m) { count++; return replaceText; });
     if (newText === seg.text) return seg;
     var updated = { id: seg.id, start: seg.start, end: seg.end, text: newText, speaker: seg.speaker, hook: !!seg.hook };
+    if (seg.hc && typeof hcCloneMeta === "function") updated.hc = hcCloneMeta(seg.hc);
     return updated;
   });
   return { segments: out, count: count };

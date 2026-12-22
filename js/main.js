@@ -88,7 +88,7 @@ var UI_PREF_DEFAULTS = {
   motion: "none", motionEmph: "none", motionOut: "fade",
   capSource: "styled", capTpl: null,
   capOpts: null,
-  wordByWord: true,
+  wordByWord: true, capAsText: false, capCat: "all", hc: null, mcp: null,
   welcomeDone: false
 };
 
@@ -248,7 +248,7 @@ function callJsx(fnCall) {
 function esc(s) { return String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
 
 var STEP_PAGES = ["source", "generate", "review", "animate", "place"];
-var TOOL_TITLES = { welcome: "Setup guide", voice: "Text to speech", converter: "Font converter", settings: "Settings", about: "About" };
+var TOOL_TITLES = { welcome: "Setup guide", hopecore: "Hopecore video", voice: "Text to speech", converter: "Font converter", mcp: "MCP server", settings: "Settings", about: "About" };
 var _currentPage = "source", _lastStep = "source", _genStage = "input", _placeMode = "track";
 function showPage(tabName) {
   if (tabName === "home") tabName = "source";
@@ -281,6 +281,9 @@ function showPage(tabName) {
   if (tabName === "place") { applyPlaceMode(); if (_placeMode === "styled") { try { refreshVideoTracks(true); } catch (e) {} } }
   if (tabName === "voice") { try { refreshTtsModelList(); } catch (e) {} }
   if (tabName === "review") { try { reviewShow(false); } catch (e) {} }
+  if (tabName !== "hopecore") { try { if (typeof hcStopPlay === "function") hcStopPlay(); } catch (e) {} }
+  if (tabName === "hopecore") { try { if (typeof hcShow === "function") hcShow(); } catch (e) {} }
+  if (tabName === "mcp") { try { if (typeof refreshMcpPanel === "function") refreshMcpPanel(); } catch (e) {} }
   if (tabName === "welcome") { try { openWelcome(); } catch (e) {} }
   updateStatusBar();
 }
@@ -317,7 +320,8 @@ function updateStatusBar(text, tone) {
 function applyPlaceMode() {
   var styled = _placeMode === "styled";
   document.querySelectorAll("#placeMode .opt").forEach(function (b) {
-    var on = b.getAttribute("data-place") === _placeMode;
+    var dp = b.getAttribute("data-place");
+    var on = dp === "text" ? styled && _capAsText : dp === "styled" ? styled && !(HOST.isResolve && _capAsText) : dp === _placeMode;
     b.classList.toggle("is-on", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
@@ -395,7 +399,9 @@ function initTabs() {
   $("toolBackBtn").addEventListener("click", function () { showPage(_lastStep); });
   document.querySelectorAll("#placeMode .opt").forEach(function (b) {
     b.addEventListener("click", function () {
-      _placeMode = b.getAttribute("data-place") === "styled" ? "styled" : "track";
+      var dp = b.getAttribute("data-place");
+      _placeMode = dp === "styled" || dp === "text" ? "styled" : "track";
+      if (dp === "styled" || dp === "text") { _capAsText = dp === "text"; $("capAsTextToggle").checked = _capAsText; saveUiPrefs({ capAsText: _capAsText }); }
       saveUiPrefs({ placeMode: _placeMode });
       applyPlaceMode();
       if (_placeMode === "styled") { try { refreshVideoTracks(true); } catch (e) {} }
@@ -888,6 +894,7 @@ function copySegment(s) {
   if (s.hookBy) o.hookBy = s.hookBy;
   if (s.hookStyle) o.hookStyle = s.hookStyle;
   if (s.hookText) o.hookText = s.hookText;
+  if (s.hc && typeof hcCloneMeta === "function") o.hc = hcCloneMeta(s.hc);
   if (s.words && s.words.length) o.words = s.words.map(function (w) { return { text: w.text, start: w.start, end: w.end }; });
   return o;
 }
@@ -1247,7 +1254,7 @@ function handleConvertAllFm() {
       id: s.id, start: s.start, end: s.end, speaker: s.speaker,
       uniText: uni,
       text: unicodeToFM(uni),
-      isFM: true, hook: !!s.hook, words: s.words
+      isFM: true, hook: !!s.hook, hookBy: s.hookBy, hookStyle: s.hookStyle, hookText: s.hookText, words: s.words, hc: s.hc
     };
   });
   renderSegmentPreview(currentSegments, true);
@@ -1261,7 +1268,7 @@ function handleRevertAllUni() {
     return {
       id: s.id, start: s.start, end: s.end,
       text: (s.uniText != null) ? s.uniText : s.text, speaker: s.speaker,
-      isFM: false, hook: !!s.hook, words: s.words
+      isFM: false, hook: !!s.hook, hookBy: s.hookBy, hookStyle: s.hookStyle, hookText: s.hookText, words: s.words, hc: s.hc
     };
   });
   renderSegmentPreview(currentSegments, true);
@@ -2972,6 +2979,7 @@ function initCaptionStyles(uiPrefs) {
   try { initHook(uiPrefs); } catch (e) { console.error("hook:", e); }
   try { initHistory(); } catch (e) { console.error("history:", e); }
   try { initSmartHooks(); } catch (e) { console.error("smart hooks:", e); }
+  try { if (typeof initHopecore === "function") initHopecore(); } catch (e) { console.error("hopecore:", e); }
   $("animPauseBtn").addEventListener("click", _animPauseClicked);
   document.querySelectorAll("#capSourceSeg .seg-btn").forEach(function (b) {
     b.addEventListener("click", function () { selectCapSource(b.getAttribute("data-src")); saveUiPrefs({ capSource: _capSource }); });
@@ -2987,7 +2995,8 @@ function initCaptionStyles(uiPrefs) {
   _capAsText = uiPrefs.capAsText === true;
   $("capAsTextRow").hidden = !HOST.isResolve;
   $("capAsTextToggle").checked = _capAsText;
-  $("capAsTextToggle").addEventListener("change", function () { _capAsText = this.checked; saveUiPrefs({ capAsText: _capAsText }); });
+  $("capAsTextToggle").addEventListener("change", function () { _capAsText = this.checked; saveUiPrefs({ capAsText: _capAsText }); applyPlaceMode(); });
+  $("placeTextOpt").hidden = !HOST.isResolve;
   $("motionGallery").addEventListener("click", function () { setTimeout(_capPlayPreview, 0); });
   $("capFrameBtn").addEventListener("click", function () { _capGrabFrame(true); });
   $("capResetColors").addEventListener("click", function () { delete _capOpts.color; delete _capOpts.accent; _syncCapControls(); save(); });
@@ -3642,6 +3651,7 @@ document.addEventListener("DOMContentLoaded", function () {
   try { initTextStyle(uiPrefs); } catch (e) { console.error("text style:", e); }
   try { initMotionGallery(uiPrefs); } catch (e) { console.error("motion gallery:", e); }
   try { initCaptionStyles(uiPrefs); } catch (e) { console.error("caption styles:", e); }
+  try { if (HOST.isResolve && typeof initResolveMcp === "function") initResolveMcp(); } catch (e) { console.error("mcp:", e); }
   var themePref = (uiPrefs.theme === "auto" || THEME_KEYS.indexOf(uiPrefs.theme) !== -1) ? uiPrefs.theme : "dark";
   applyTheme(themePref);
   applyPrimaryColor(/^#(2563EB|E5654B)$/i.test(uiPrefs.primaryColor || "") ? DEFAULT_PRIMARY_COLOR : uiPrefs.primaryColor);

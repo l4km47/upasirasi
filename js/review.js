@@ -147,7 +147,10 @@ function rvRender() {
   rvSegs().forEach(function (s, i) {
     var lane = lanes.querySelector('.rv-lane[data-spk="' + (s.speaker || "") + '"]') || lanes.firstChild;
     var b = document.createElement("div");
-    b.className = "rv-block" + (i === rv.sel ? " is-sel" : "") + (s.hook ? " is-hook" : "");
+    b.className = "rv-block" + (i === rv.sel ? " is-sel" : "") + (s.hook ? " is-hook" : "") +
+      (s.hc && s.hc.mode === "black" ? " is-hc-black" : "") +
+      (s.hc && s.hc.mode === "arc" ? " is-hc-arc" : "") +
+      (s.hc && s.hc.broll ? " is-hc-broll" : "");
     b.dataset.i = i;
     var x0 = rvX(s.start), x1 = rvX(s.end);
     b.style.left = x0 + "px";
@@ -200,6 +203,12 @@ function rvRenderSel() {
   ta.style.fontFamily = s.isFM ? "'FMAbhaya','FM Abhaya',monospace" : "";
   $("rvHook").checked = !!s.hook;
   $("rvMerge").disabled = !rvNextSame(rv.sel);
+  if ($("rvHcMode")) {
+    var hc = s.hc || {};
+    $("rvHcMode").value = (hc.mode === "black" || hc.mode === "arc") ? hc.mode : "normal";
+    $("rvHcBroll").checked = !!hc.broll;
+    $("rvHcBroll").disabled = hc.mode === "black";
+  }
   rvBreakPreview();
 }
 
@@ -481,6 +490,25 @@ function initReview() {
   });
   $("rvVoice").addEventListener("change", function () { rvSetVoice(this.value); });
   $("rvHook").addEventListener("change", function () { var s = rvSegs()[rv.sel]; if (!s) return; s.hook = this.checked; rvRender(); rvCommit(); });
+  if ($("rvHcMode")) {
+    $("rvHcMode").addEventListener("change", function () {
+      var s = rvSegs()[rv.sel]; if (!s) return;
+      var hc = typeof hcEnsureMeta === "function" ? hcEnsureMeta(s) : (s.hc || (s.hc = { mode: "normal", broll: false, words: [] }));
+      hc.mode = this.value; hc.by = "user";
+      if (hc.mode === "black") hc.broll = false;
+      rvRender(); rvCommit();
+    });
+    $("rvHcBroll").addEventListener("change", function () {
+      var s = rvSegs()[rv.sel]; if (!s) return;
+      var hc = typeof hcEnsureMeta === "function" ? hcEnsureMeta(s) : (s.hc || (s.hc = { mode: "normal", broll: false, words: [] }));
+      hc.broll = this.checked; hc.by = "user";
+      rvRender(); rvCommit();
+    });
+    $("rvHcEditBtn").addEventListener("click", function () {
+      if (typeof hcOpenForLine === "function") hcOpenForLine(rv.sel);
+      else showPage("hopecore");
+    });
+  }
   $("rvSplit").addEventListener("click", rvSplit);
   $("rvMerge").addEventListener("click", rvMerge);
   $("rvDelete").addEventListener("click", rvDelete);

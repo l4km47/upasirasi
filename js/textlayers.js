@@ -26,7 +26,7 @@ function _tlFindFamily(names, fams, needSi) {
 function _tlPickStyle(fam, weight, italic) {
   if (!fam || !fam.styles || !fam.styles.length) return weight >= 700 ? (italic ? "Bold Italic" : "Bold") : (italic ? "Italic" : "Regular");
   var best = null, bestScore = 1e9;
-  fam.styles.forEach(function (s) {
+  fam.styles.concat((fam.named || []).map(function (n) { return { style: n }; })).forEach(function (s) {
     var it = /italic|oblique/i.test(s.style);
     var score = Math.abs(_tlWeightOf(s.style) - weight) + (it !== !!italic ? 1000 : 0) + s.style.length * 0.01;
     if (score < bestScore) { bestScore = score; best = s.style; }
@@ -91,7 +91,7 @@ function _tlSpec(st, job) {
     return {
       text: it.text, line: it.line, family: font.family, style: font.style, size: size,
       color: _tlWordFill(it, tpl, active, color, accent, colors),
-      hidden: it.idx > upTo, boxed: boxed
+      hidden: it.idx > upTo, boxed: boxed, x: it.x, w: it.w, cy: it.cy
     };
   });
   var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;

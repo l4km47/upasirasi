@@ -425,9 +425,11 @@
 
   api.ppGetFrameInfo = function () {
     var c = ctx(); if (c.err) return c.err;
-    var s = settings(c);
+    var s = settings(c), dur = 0;
+    try { dur = Math.max(0, (c.tl.GetEndFrame() - startFrame(c)) / fpsOf(c)) || 0; } catch (e) {}
     return {
       ok: true,
+      duration: dur,
       w: parseInt(s.timelineResolutionWidth, 10) || 1920,
       h: parseInt(s.timelineResolutionHeight, 10) || 1080,
       fps: fpsOf(c),
@@ -471,19 +473,39 @@
     if (!paths || !paths.length) return fail("IMPORT_FALSE", "No caption images to import.");
     var folder = binFolder(c, binName);
     if (!folder) return fail("IMPORT_FALSE", "Couldn't create the bin “" + binName + "”.");
-    var items = importInto(c, folder, paths);
-    if (!items.length) return fail("IMPORT_FALSE", "Resolve couldn't import the caption images.");
-    var byName = _capBins[binName] || (_capBins[binName] = {});
+    var byName = capBin(c, binName), have = {};
+    if (paths.some(function (p) { return !/^(SS|HC)_/.test(_path.basename(p)); })) {
+      arr(folder.GetClipList()).forEach(function (it) {
+        try { var fp = it.GetClipProperty("File Path"); if (fp) have[pathKey(fp)] = it; } catch (e) {}
+      });
+    }
+    var fresh = paths.filter(function (p) {
+      var old = have[pathKey(p)];
+      if (old) byName[_path.basename(p)] = old;
+      return !old;
+    });
+    var items = fresh.length ? importInto(c, folder, fresh) : [];
+    if (fresh.length && !items.length) return fail("IMPORT_FALSE", "Resolve couldn't import the files.");
     items.forEach(function (it) { try { byName[it.GetName()] = it; } catch (e) {} });
-    return { ok: true, count: items.length };
+    if (items.length === 1 && fresh.length === 1) byName[_path.basename(fresh[0])] = items[0];
+    return { ok: true, count: items.length, reused: paths.length - fresh.length };
   };
 
   var _capBins = {};
+  function pathKey(p) {
+    var k = String(p).replace(/\\/g, "/");
+    return process.platform === "win32" ? k.toLowerCase() : k;
+  }
+  function capBin(c, binName) {
+    var id = "";
+    try { id = c.p.GetUniqueId(); } catch (e) { try { id = c.p.GetName(); } catch (e2) {} }
+    var key = id + "|" + binName;
+    return _capBins[key] || (_capBins[key] = {});
+  }
   function capClips(c, binName, names) {
-    var byName = _capBins[binName] || {};
+    var byName = capBin(c, binName);
     if (names.some(function (n) { return !byName[n]; })) {
       arr(binFolder(c, binName).GetClipList()).forEach(function (it) { try { var n = it.GetName(); if (!byName[n]) byName[n] = it; } catch (e) {} });
-      _capBins[binName] = byName;
     }
     return byName;
   }
@@ -527,8 +549,208 @@
     return { ok: placed > 0 || !job.items.length, placed: placed, failed: failed, motionWarn: warn.join("; ") };
   };
 
+  function timelineById(p, id) {
+    for (var i = 1; i <= p.GetTimelineCount(); i++) { var t = p.GetTimelineByIndex(i); if (t && t.GetUniqueId() === id) return t; }
+    return null;
+  }
+
+  api.ppHopecoreSource = function (jobJson) {
+    var c = ctx(); if (c.err) return c.err;
+    var job = JSON.parse(jobJson), src = (job.shorts || {})[c.tl.GetUniqueId()], spoken = tlSec(c, c.tl.GetEndFrame());
+    if (src && src.id) { spoken = src.sec; src = src.id; }
+    if (!src || job.lastEnd <= spoken + 0.5) return { ok: true, moved: false };
+    var t = timelineById(c.p, src);
+    if (!t) return fail("NO_SOURCE", "This is a Hopecore short and its original timeline is gone. Open the timeline this transcript belongs to.");
+    if (!c.p.SetCurrentTimeline(t)) return fail("NO_SOURCE", "Open the original timeline " + t.GetName() + " first.");
+    return { ok: true, moved: true, name: t.GetName() };
+  };
+
+  function markText(it) {
+    try {
+      var names = arr(it.GetFusionCompNameList());
+      it.RenameFusionCompByName(names[names.length - 1], TEXT_COMP);
+    } catch (e) {}
+  }
+
+  function ownOverlay(it) {
+    try { if (arr(it.GetFusionCompNameList()).indexOf(TEXT_COMP) >= 0) return true; } catch (e) {}
+    try {
+      var m = it.GetMediaPoolItem(), n = m ? m.GetName() : it.GetName();
+      return /^(SS|HC)_.*\.png$/i.test(n) || n === TEXT_CLIP;
+    } catch (e) { return false; }
+  }
+
+  api.ppHopecoreShort = function (jobJson) {
+    var c = ctx(); if (c.err) return c.err;
+    var job = JSON.parse(jobJson), src = c.tl, srcId = src.GetUniqueId(), s = settings(c), made = null, clean = null;
+    var undo = function (code, msg) {
+      try { c.p.SetCurrentTimeline(src); } catch (e) {}
+      try { var gone = [made, clean].filter(Boolean); if (gone.length) c.mp.DeleteTimelines(gone); } catch (e) {}
+      return fail(code, msg);
+    };
+    try {
+      var names = {}, base = src.GetName(), n = c.p.GetTimelineCount();
+      for (var i = 1; i <= n; i++) names[c.p.GetTimelineByIndex(i).GetName()] = true;
+      var free = function (want) { var x = want, k = 2; while (names[x]) x = want + " " + k++; names[x] = true; return x; };
+
+      var broll = {};
+      arr(c.mp.GetRootFolder().GetSubFolderList()).forEach(function (f) {
+        if (f.GetName() === "Upasirasi B-Roll") arr(f.GetClipList()).forEach(function (m) { broll[m.GetUniqueId()] = true; });
+      });
+      var overlays = function (cc) {
+        var out = [];
+        for (var v = 0; v < trackCount(cc, "video"); v++) trackItems(cc, "video", v).forEach(function (it) {
+          var m = null;
+          try { m = it.GetMediaPoolItem(); } catch (e) {}
+          if (ownOverlay(it) || (m && broll[m.GetUniqueId()])) out.push(it);
+        });
+        return out;
+      };
+      var from = src;
+      if (overlays(c).length) {
+        clean = src.DuplicateTimeline(free(base + " without captions"));
+        if (!clean) return undo("SHORT_COPY", "Resolve couldn't copy the timeline to leave out the captions already on it.");
+        c.p.SetCurrentTimeline(clean);
+        var cc = { r: c.r, p: c.p, mp: c.mp, tl: clean }, old = overlays(cc);
+        if (old.length) clean.DeleteClips(old, false);
+        if (overlays(cc).length) return undo("SHORT_CLEAN", "Resolve couldn't remove the captions already on this timeline. Unlock its video tracks and try again.");
+        from = clean;
+      }
+
+      var item = from.GetMediaPoolItem ? from.GetMediaPoolItem() : null;
+      if (!item) return undo("SHORT_NEST", "This version of Resolve can't place a timeline inside another one. Update DaVinci Resolve, or build at full length.");
+
+      made = c.mp.CreateEmptyTimeline(free(base + job.suffix));
+      if (!made) return undo("SHORT_NEW", "Resolve couldn't create the short timeline.");
+      c.p.SetCurrentTimeline(made);
+      var d = { r: c.r, p: c.p, mp: c.mp, tl: made };
+      var put = function (k, v) {
+        if (v === undefined || v === null || v === "") return;
+        var o = {}; o[k] = String(v);
+        try { if (made.SetSettings && made.SetSettings(o)) return; } catch (e) {}
+        try { made.SetSetting(k, String(v)); } catch (e) {}
+      };
+      var now = settings(d);
+      if (fpsOf(d) !== fpsOf(c) || String(now.timelineResolutionWidth) !== String(s.timelineResolutionWidth) || String(now.timelineResolutionHeight) !== String(s.timelineResolutionHeight)) {
+        put("useCustomSettings", "1");
+        put("timelineFrameRate", s.timelineFrameRate);
+        put("timelineResolutionWidth", s.timelineResolutionWidth);
+        put("timelineResolutionHeight", s.timelineResolutionHeight);
+        now = settings(d);
+      }
+      if (Math.abs(fpsOf(d) - fpsOf(c)) > 0.01 || String(now.timelineResolutionWidth) !== String(s.timelineResolutionWidth) || String(now.timelineResolutionHeight) !== String(s.timelineResolutionHeight)) {
+        return undo("SHORT_SETTINGS", "Resolve didn't give the short timeline the same size and frame rate as the original.");
+      }
+
+      var zero = startFrame(d), at = 0, pieces = [];
+      for (var k = 0; k < job.ranges.length; k++) {
+        var r = job.ranges[k];
+        var got = arr(c.mp.AppendToTimeline([{ mediaPoolItem: item, startFrame: r.startFrame, endFrame: r.startFrame + r.frames - 1, recordFrame: zero + at }])).filter(Boolean);
+        if (!got.length) return undo("SHORT_PLACE", "Resolve didn't place part " + (k + 1) + " of the short.");
+        var len = r.frames, pos = zero + at;
+        try { len = got[0].GetDuration() || len; pos = got[0].GetStart(); } catch (e) {}
+        if (pos !== zero + at || Math.abs(len - r.frames) > 2) return undo("SHORT_PLACE", "Resolve placed part " + (k + 1) + " of the short at the wrong length or position.");
+        if (r.zoom > 1.001) got.forEach(function (it) { try { it.SetProperty("ZoomX", r.zoom); it.SetProperty("ZoomY", r.zoom); } catch (e) {} });
+        pieces.push({ at: at, frames: len });
+        at += len;
+      }
+      return { ok: true, id: made.GetUniqueId(), sourceId: srcId, name: made.GetName(), pieces: pieces, frames: at, warning: clean ? "The original already had captions, so the short uses a copy called " + clean.GetName() + ". Keep that copy" : "" };
+    } catch (e) { return undo("SHORT_ERR", "Couldn't make the short timeline: " + (e && e.message || e)); }
+  };
+
+  api.ppPlaceSpanImage = function (jobJson) {
+    var c = ctx(); if (c.err) return c.err;
+    var job = JSON.parse(jobJson);
+    if (job.vTrack < 0 || job.vTrack >= trackCount(c, "video")) return fail("BAD_TRACK", "Video track V" + (job.vTrack + 1) + " doesn't exist.");
+    var byName = capClips(c, job.binName, [job.name]);
+    var mpi = byName[job.name];
+    if (!mpi) return fail("NOT_IN_BIN", job.name + ": not in bin");
+    var fps = fpsOf(c);
+    var startF = tlFrame(c, job.start), endF = tlFrame(c, job.end);
+    if (endF <= startF) endF = startF + 1;
+    var cur = startF, placed = 0, guard = 0;
+    while (cur < endF && guard < 3000) {
+      guard++;
+      var need = endF - cur;
+      var marked = false;
+      try { marked = mpi.SetMarkInOut(0, need - 1) === true; } catch (e) {}
+      var info = { mediaPoolItem: mpi, mediaType: 1, trackIndex: job.vTrack + 1, recordFrame: cur };
+      if (!marked) { info.startFrame = 0; info.endFrame = need - 1; }
+      var res = [];
+      try { res = arr(c.mp.AppendToTimeline([info])); } catch (e) { return fail("SPAN_ERR", String(e)); }
+      if (!res.length) return fail("SPAN_ERR", "Resolve didn't place the frame overlay.");
+      var gotDur = need;
+      try { var d = res[0].GetDuration(); if (d > 0) gotDur = d; } catch (e) {}
+      placed++;
+      if (gotDur <= 0) break;
+      cur += gotDur;
+    }
+    return { ok: placed > 0, placed: placed, endFrame: cur };
+  };
+
+  api.ppPlaceBroll = function (jobJson) {
+    var c = ctx(); if (c.err) return c.err;
+    var job = JSON.parse(jobJson);
+    if (job.vTrack < 0 || job.vTrack >= trackCount(c, "video")) return fail("BAD_TRACK", "Video track V" + (job.vTrack + 1) + " doesn't exist.");
+    var byName = capClips(c, job.binName, job.items.map(function (it) { return it.name; }));
+    var fps = fpsOf(c), s = settings(c);
+    var W = parseInt(s.timelineResolutionWidth, 10) || 1080;
+    var H = parseInt(s.timelineResolutionHeight, 10) || 1920;
+    var cardW = W * (job.cardWFrac || 0.9), cardH = job.cardHFrac ? H * job.cardHFrac : Math.min(H * 0.86, cardW * 0.94);
+    var placed = 0, failed = [], last = null;
+    job.items.forEach(function (it) {
+      var mpi = byName[it.name];
+      if (!mpi) { failed.push(it.name + ": not in bin"); return; }
+      var clipFps = fps;
+      try { var cf = parseFloat(mpi.GetClipProperty("FPS")); if (cf > 0) clipFps = cf; } catch (e) {}
+      var clipFrames = 0;
+      try { clipFrames = parseInt(mpi.GetClipProperty("Frames"), 10) || 0; } catch (e) {}
+      var zoom = 1;
+      try {
+        var rm = /(\d+)\s*x\s*(\d+)/i.exec(String(mpi.GetClipProperty("Resolution") || ""));
+        if (rm) {
+          var sw = +rm[1], sh = +rm[2];
+          if (sw > 0 && sh > 0) {
+            var fitW = Math.min(W, H * sw / sh), fitH = Math.min(H, W * sh / sw);
+            zoom = Math.max(1, cardW / fitW, cardH / fitH);
+          }
+        }
+      } catch (e) {}
+      var startF = tlFrame(c, it.start), endF = tlFrame(c, it.end);
+      if (last !== null) startF = endF - startF > 6 ? Math.max(startF, last) : startF;
+      if (endF <= startF) return;
+      var inF = Math.max(0, Math.round((it.inSec || 0) * clipFps));
+      if (clipFrames > 0 && inF >= clipFrames - 2) inF = 0;
+      var cur = startF, guard = 0;
+      while (cur < endF && guard < 60) {
+        if (guard && endF - cur <= 3) break;
+        guard++;
+        var need = endF - cur;
+        var sF = guard === 1 ? inF : 0;
+        var srcNeed = Math.max(1, Math.ceil(need * clipFps / fps - 0.01));
+        var eF = clipFrames > 0 ? Math.min(clipFrames - 1, sF + srcNeed - 1) : (sF + srcNeed - 1);
+        var info = { mediaPoolItem: mpi, mediaType: 1, trackIndex: job.vTrack + 1, recordFrame: cur, startFrame: sF, endFrame: eF };
+        var res = [];
+        try { res = arr(c.mp.AppendToTimeline([info])); } catch (e) { failed.push(it.name + ": " + e); break; }
+        if (!res.length) { failed.push(it.name + ": Resolve didn't place it"); break; }
+        if (zoom > 1.02) {
+          try { res[0].SetProperty("ZoomX", zoom); res[0].SetProperty("ZoomY", zoom); } catch (e) {}
+        }
+        var gotDur = need;
+        try { var d = res[0].GetDuration(); if (d > 0) gotDur = d; } catch (e) {}
+        placed++;
+        if (gotDur <= 0) break;
+        cur += gotDur;
+        last = cur;
+      }
+    });
+    return { ok: placed > 0 || !job.items.length, placed: placed, failed: failed, endFrame: last === null ? 0 : last - startFrame(c) };
+  };
+
+  var TP_EM = 0.5926;
   var TEXT_BIN = "Upasirasi Text";
   var TEXT_CLIP = "Upasirasi Text+";
+  var TEXT_COMP = "Upasirasi text";
   var _pluginRoot = _path.dirname(require("url").fileURLToPath(window.location.href));
 
   function findFolder(folder, name, depth) {
@@ -616,13 +838,12 @@
       var w = r.w, s = r.s, e = r.e;
       if (w.family !== base.family) cls.push("{ 100, " + s + ", " + e + ", String = " + luaStr(w.family) + " }");
       if (w.style !== base.style || w.family !== base.family) cls.push("{ 109, " + s + ", " + e + ", String = " + luaStr(w.style) + " }");
-      if (Math.abs(w.size - base.size) > 0.5) cls.push("{ 102, " + s + ", " + e + ", Value = " + num(w.size / H) + " }");
+      if (Math.abs(w.size - base.size) > 0.5) cls.push("{ 102, " + s + ", " + e + ", Value = " + num(w.size / (W * TP_EM)) + " }");
       if (w.hidden) {
         [0, 1, 2, 3].forEach(function (ix) { rgba(s, e, clear, ix); });
         return;
       }
       if (!sameColor(fillOf(w), fillOf(base))) rgba(s, e, fillOf(w), 0);
-      if (spec.box && spec.box.level === "word" && !w.boxed) rgba(s, e, clear, 3);
     });
 
     var inp = [];
@@ -632,7 +853,7 @@
     add("UseFrameFormatSettings", 1);
     inp.push("\t\t\t\tStyledText = Input { SourceOp = \"Upasirasi\", Source = \"StyledText\", },");
     add("Font", luaStr(base.family)); add("Style", luaStr(base.style));
-    add("Size", num(base.size / H));
+    add("Size", num(base.size / (W * TP_EM)));
     var pm = function (n, col) { add("Red" + n, num(col.r * col.a)); add("Green" + n, num(col.g * col.a)); add("Blue" + n, num(col.b * col.a)); add("Alpha" + n, num(col.a)); };
     pm(1, fillOf(base));
     add("VerticalJustificationNew", 3);
@@ -652,9 +873,9 @@
       add("Softness3", num(1 + spec.shadow.blur / 4));
       add("Offset3", "{ " + num(spec.shadow.dx / W) + ", " + num(-spec.shadow.dy / H) + " }");
     }
-    if (spec.box) {
+    if (spec.box && spec.box.level !== "word") {
       add("Enabled4", 1);
-      add("Level4", spec.box.level === "word" ? 2 : spec.box.level === "line" ? 1 : 0);
+      add("Level4", spec.box.level === "line" ? 1 : 0);
       add("ExtendHorizontal4", num(spec.box.padX / base.size));
       add("ExtendVertical4", num(spec.box.padY / base.size));
       add("Round4", num(spec.box.round));
@@ -664,8 +885,36 @@
     var extra = "", xf = [];
     var pivot = "{ " + num(spec.cx / W) + ", " + num(1 - spec.cy / H) + " }";
     xf.push("\t\t\t\tPivot = Input { Value = " + pivot + ", },");
-    xf.push("\t\t\t\tInput = Input { SourceOp = \"Template\", Source = \"Output\", },");
     var m = motion || {};
+    var pills = "", top = "Template", np = 0;
+    if (spec.box && spec.box.level === "word") {
+      var bc = spec.box.color, T = "\t\t\t\t";
+      spec.lines.forEach(function (ln) {
+        ln.forEach(function (w) {
+          if (!w.boxed || w.hidden || w.x == null) return;
+          np++;
+          var pi = [], pa = function (k, v) { pi.push(T + k + " = Input { Value = " + v + ", },"); };
+          pa("GlobalOut", Math.max(0, frames - 1)); pa("Width", W); pa("Height", H);
+          pa("StyledText", luaStr(w.text)); pa("Font", luaStr(w.family)); pa("Style", luaStr(w.style));
+          pa("Size", num(w.size / (W * TP_EM)));
+          pa("Red1", 0); pa("Green1", 0); pa("Blue1", 0); pa("Alpha1", 0);
+          pa("VerticalJustificationNew", 3); pa("HorizontalJustificationNew", 3);
+          pa("Center", "{ " + num((w.x + w.w / 2) / W) + ", " + num(1 - w.cy / H) + " }");
+          pa("Enabled4", 1); pa("Level4", 1);
+          pa("ExtendHorizontal4", num(spec.box.padX / w.size * 0.4 - 0.21)); pa("ExtendVertical4", num(spec.box.padY / w.size * 0.6));
+          pa("Round4", num(spec.box.round * 0.6));
+          pa("Red4", num(bc.r * bc.a)); pa("Green4", num(bc.g * bc.a)); pa("Blue4", num(bc.b * bc.a)); pa("Alpha4", num(bc.a));
+          if (m.opacity && m.opacity.length) pi.push(T + "Opacity4 = Input { SourceOp = \"UpasirasiOpacity\", Source = \"Value\", },");
+          pills += "\t\tUpasirasiPill" + np + " = TextPlus {\n\t\t\tInputs = {\n" + pi.join("\n") + "\n\t\t\t},\n\t\t},\n" +
+            "\t\tUpasirasiPillMerge" + np + " = Merge {\n\t\t\tInputs = {\n" +
+            T + "Background = Input { SourceOp = \"UpasirasiPill" + np + "\", Source = \"Output\", },\n" +
+            T + "Foreground = Input { SourceOp = \"" + top + "\", Source = \"Output\", },\n" +
+            T + "PerformDepthMerge = Input { Value = 0, },\n\t\t\t},\n\t\t},\n";
+          top = "UpasirasiPillMerge" + np;
+        });
+      });
+    }
+    xf.push("\t\t\t\tInput = Input { SourceOp = \"" + top + "\", Source = \"Output\", },");
     if (m.position && m.position.length) {
       extra += spline("UpasirasiX", motionKeys(m.position, fps, function (d) { return 0.5 + d[0]; }));
       extra += spline("UpasirasiY", motionKeys(m.position, fps, function (d) { return 0.5 - d[1]; }));
@@ -692,10 +941,86 @@
       "\t\tUpasirasi = StyledTextCLS {\n\t\t\tInputs = {\n\t\t\t\tText = Input { Value = " + luaStr(text) + ", },\n" +
       "\t\t\t\tCharacterLevelStyling = Input {\n\t\t\t\t\tValue = StyledText {\n\t\t\t\t\t\tArray = {\n\t\t\t\t\t\t\t" + cls.join(",\n\t\t\t\t\t\t\t") +
       "\n\t\t\t\t\t\t},\n\t\t\t\t\t\tValue = \"\"\n\t\t\t\t\t},\n\t\t\t\t},\n\t\t\t},\n\t\t},\n" +
-      extra +
+      extra + pills +
       "\t\tUpasirasiMove = Transform {\n\t\t\tInputs = {\n" + xf.join("\n") + "\n\t\t\t},\n\t\t},\n" +
       "\t\tMediaOut1 = Saver {\n\t\t\tInputs = {\n\t\t\t\tIndex = Input { Value = \"0\", },\n\t\t\t\tInput = Input { SourceOp = \"UpasirasiMove\", Source = \"Output\", },\n\t\t\t},\n\t\t},\n" +
       "\t},\n}\n";
+  }
+
+  function piecesComp(spec, frames, fps) {
+    var sizeOf = function (r) { return num(r.size * r.height / (spec.W * 0.8)); };
+    var W = spec.W, H = spec.H, T = "\t\t\t\t", tools = "", names = [];
+    var tool = function (name, type, rows) { return "\t\t" + name + " = " + type + " {\n\t\t\tInputs = {\n" + rows.join("\n") + "\n\t\t\t},\n\t\t},\n"; };
+    var val = function (k, v) { return T + k + " = Input { Value = " + v + ", },"; };
+    var link = function (k, op, src) { return T + k + " = Input { SourceOp = \"" + op + "\", Source = \"" + src + "\", },"; };
+    spec.pieces.forEach(function (p, pi) {
+      var n = pi ? pi + 1 : "", name = "Template" + n, text = "", runs = [];
+      p.lines.forEach(function (line, li) {
+        if (li) text += "\n";
+        line.forEach(function (r, ri) {
+          if (ri) text += " ";
+          runs.push({ r: r, s: text.length, e: text.length + r.text.length - 1 });
+          text += r.text;
+        });
+      });
+      var base = runs[0].r, cls = [];
+      runs.forEach(function (x) {
+        var r = x.r, at = ", " + x.s + ", " + x.e + ", ";
+        if (r.family !== base.family) cls.push("{ 100" + at + "String = " + luaStr(r.family) + " }");
+        if (r.style !== base.style || r.family !== base.family) cls.push("{ 109" + at + "String = " + luaStr(r.style) + " }");
+        if (sizeOf(r) !== sizeOf(base)) cls.push("{ 102" + at + "Value = " + sizeOf(r) + " }");
+        if (r.underline) cls.push("{ 105" + at + "Value = 1 }");
+        if (!sameColor(r.color, base.color)) [r.color.r, r.color.g, r.color.b, r.color.a].forEach(function (v, k) { cls.push("{ " + (2401 + k) + at + "Value = " + num(v) + " }"); });
+      });
+      var shownChars = function (count) {
+        var end = 0;
+        runs.forEach(function (x) {
+          if (x.r.last < count) end = x.e + 1;
+          else if (x.r.first < count) end = x.s + x.r.text.split(" ").slice(0, count - x.r.first).join(" ").length;
+        });
+        return end;
+      };
+      var keys = [], total = text.length;
+      spec.reveal.forEach(function (k) {
+        var f = Math.max(0, Math.round(k[0] * fps)), v = shownChars(k[1]) / total;
+        if (keys.length && keys[keys.length - 1][0] === f) keys[keys.length - 1][1] = v;
+        else if (!keys.length || keys[keys.length - 1][1] !== v) keys.push([f, v]);
+      });
+      var rows = [
+        val("GlobalOut", Math.max(0, frames - 1)), val("Width", W), val("Height", H), val("UseFrameFormatSettings", 1),
+        link("StyledText", "Upasirasi" + n, "StyledText"), val("Font", luaStr(base.family)), val("Style", luaStr(base.style)), val("Size", sizeOf(base)),
+        val("Red1", num(base.color.r)), val("Green1", num(base.color.g)), val("Blue1", num(base.color.b)), val("Alpha1", num(base.color.a)),
+        val("VerticalJustificationNew", 3), val("HorizontalJustificationNew", 3),
+        val("Enabled2", 1), val("Thickness2", 0.045), val("OutsideOnly2", 1), val("JoinStyle2", 2), val("Red2", 0), val("Green2", 0), val("Blue2", 0), val("Alpha2", 0.88),
+        val("Enabled3", 1), val("Red3", 0), val("Green3", 0), val("Blue3", 0), val("Alpha3", 0.94), val("Softness3", num(1 + base.size * 0.14 / 4)),
+        val("Offset3", "{ " + num(base.size * 0.028 / W) + ", " + num(-base.size * 0.055 / H) + " }")
+      ];
+      if (p.arc) {
+        rows.push(val("LayoutType", 2), val("LayoutRotation", 1), val("LayoutWidth", num(2 * p.arc.radius / W)), val("LayoutHeight", num(2 * p.arc.radius / W)),
+          val("Center", "{ " + num(p.arc.cx / W) + ", " + num(1 - (p.arc.top + p.arc.radius) / H) + " }"));
+      } else {
+        rows.push(val("Center", "{ " + num(p.cx / W) + ", " + num(1 - p.cy / H) + " }"));
+        if (p.tilt) rows.push(val("LayoutRotation", 1), val("AngleZ", num(p.tilt)));
+      }
+      if (keys.length > 1) {
+        rows.push(link("End", "UpasirasiReveal" + n, "Value"));
+        tools += "\t\tUpasirasiReveal" + n + " = BezierSpline {\n\t\t\tKeyFrames = {\n" + keys.map(function (k) { return T + "[" + k[0] + "] = { " + num(k[1]) + ", Flags = { StepIn = true } }"; }).join(",\n") + "\n\t\t\t}\n\t\t},\n";
+      }
+      tools += tool(name, "TextPlus", rows);
+      tools += tool("Upasirasi" + n, "StyledTextCLS", [val("Text", luaStr(text)), T + "CharacterLevelStyling = Input { Value = StyledText { Array = {\n" + T + cls.join(",\n" + T) + "\n" + T + "}, Value = \"\" }, },"]);
+      names.push(name);
+    });
+    var top = names[0];
+    if (spec.black || names.length > 1) {
+      top = "UpasirasiBack";
+      tools += tool(top, "Background", [val("GlobalOut", Math.max(0, frames - 1)), val("Width", W), val("Height", H), val("UseFrameFormatSettings", 1), val("TopLeftRed", 0), val("TopLeftGreen", 0), val("TopLeftBlue", 0), val("TopLeftAlpha", spec.black ? 1 : 0)]);
+      names.forEach(function (name, i) {
+        var m = "UpasirasiMerge" + (i + 1);
+        tools += tool(m, "Merge", [link("Background", top, "Output"), link("Foreground", name, "Output"), val("PerformDepthMerge", 0)]);
+        top = m;
+      });
+    }
+    return "Composition {\n\tTools = {\n" + tools + tool("MediaOut1", "Saver", [val("Index", "\"0\""), link("Input", top, "Output")]) + "\t},\n}\n";
   }
 
   api.ppTextTemplateReady = function () {
@@ -724,8 +1049,9 @@
       var file = _path.join(dir, (job.prefix || "text") + "_" + i + ".comp");
       var ok = false;
       try {
-        _fs.writeFileSync(file, textComp(it.spec, len, fps, it.motion), "utf8");
+        _fs.writeFileSync(file, it.spec.pieces ? piecesComp(it.spec, len, fps) : textComp(it.spec, len, fps, it.motion), "utf8");
         ok = !!res[0].ImportFusionComp(file);
+        if (ok) markText(res[0]);
       } catch (e) {}
       try { res[0].SetName(String(it.spec.text || "Caption").slice(0, 60)); } catch (e) {}
       try { _fs.unlinkSync(file); } catch (e) {}
@@ -796,5 +1122,13 @@
       .catch(function (e) { return fail("RESOLVE_ERR", String(e && e.message || e)); });
   }
 
-  window.ResolveHost = { call: call, api: api };
+  window.ResolveHost = {
+    call: call,
+    api: api,
+    util: {
+      arr: arr, resolveObj: resolveObj, project: project, ctx: ctx, settings: settings, fpsOf: fpsOf, isDropFrame: isDropFrame,
+      tcToFrames: tcToFrames, framesToTc: framesToTc, startFrame: startFrame, tlFrame: tlFrame, tlSec: tlSec, playheadSec: playheadSec,
+      seekTo: seekTo, binFolder: binFolder, importInto: importInto, trackCount: trackCount, trackItems: trackItems, paint: paint
+    }
+  };
 })();

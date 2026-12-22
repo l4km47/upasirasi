@@ -79,8 +79,10 @@
         <div class="menu-wrap">
           <button type="button" class="icon-btn" id="toolsMenuBtn" title="More tools" aria-label="More tools" aria-haspopup="true" aria-expanded="false"><svg class="i"><use href="#i-ellipsis"/></svg><span class="notif-dot" id="homeUpdateDot" style="display:none;"></span></button>
           <div class="menu" id="toolsMenu" role="menu">
+            <button type="button" class="menu-item" role="menuitem" data-tab="hopecore">Hopecore video</button>
             <button type="button" class="menu-item" role="menuitem" data-tab="voice">Text to speech</button>
             <button type="button" class="menu-item" role="menuitem" data-tab="converter">Font converter</button>
+            <button type="button" class="menu-item" id="toolsMcpItem" role="menuitem" data-tab="mcp" hidden>MCP server</button>
             <div class="menu-sep"></div>
             <button type="button" class="menu-item" role="menuitem" data-tab="welcome">Setup guide</button>
             <button type="button" class="menu-item" role="menuitem" data-tab="settings">Settings</button>
@@ -345,6 +347,12 @@
                 <label class="rv-hook"><input type="checkbox" id="rvHook" /> Hook</label>
                 <button type="button" class="btn btn-ghost btn-sm ml-auto" id="rvDelete"><svg class="i"><use href="#i-x"/></svg>Delete line</button>
               </div>
+              <div class="rv-hc" id="rvHcRow">
+                <span class="lbl">Hopecore</span>
+                <div class="select-wrap rv-hc-sel"><select id="rvHcMode" class="input" aria-label="Hopecore beat mode"><option value="normal">Card</option><option value="black">Black beat</option><option value="arc">Arched</option></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+                <label class="rv-hook"><input type="checkbox" id="rvHcBroll" /> B-roll</label>
+                <button type="button" class="btn btn-ghost btn-xs ml-auto" id="rvHcEditBtn">Edit words</button>
+              </div>
             </div>
             <div class="toolrow">
               <input id="rvFind" class="input" placeholder="Find" aria-label="Find" />
@@ -580,6 +588,10 @@
               <span class="radio" aria-hidden="true"></span>
               <span class="opt-body"><span class="opt-title">Styled captions</span><span class="opt-desc">Rendered in the selected style and placed on a video track.</span></span>
             </button>
+            <button type="button" class="opt" data-place="text" id="placeTextOpt" hidden>
+              <span class="radio" aria-hidden="true"></span>
+              <span class="opt-body"><span class="opt-title">Editable text layers</span><span class="opt-desc">The selected style as Text+ titles. Click one to change its text, font and colours in the Inspector.</span></span>
+            </button>
           </div>
         </div>
 
@@ -645,6 +657,47 @@
       </div>
       </section>
 
+      <section class="tab-page" id="tab-mcp">
+      <p class="hint page-sub">Lets AI apps on this computer control DaVinci Resolve and this panel while the server is running.</p>
+
+      <div class="panel">
+        <div class="row-between">
+          <div class="row-text"><span class="row-title">Server</span><span class="badge mcp-status" id="mcpStatus">Stopped</span></div>
+          <button type="button" class="btn btn-primary" id="mcpToggleBtn">Start</button>
+        </div>
+        <p class="hint error" id="mcpError"></p>
+        <label class="row-between" for="mcpAutoStart">
+          <span class="row-text"><span class="row-title">Start with the panel</span><span class="hint">Starts the server each time Upasirasi opens.</span></span>
+          <input type="checkbox" class="switch" id="mcpAutoStart">
+        </label>
+        <div class="row-between">
+          <label class="row-title" for="mcpPort">Port</label>
+          <input type="number" class="input mcp-port" id="mcpPort" min="1024" max="65535" step="1" value="47832">
+        </div>
+        <div class="kv"><span>Available</span><b id="mcpCounts"></b></div>
+        <p class="hint">There is no password. Any program on this computer can use the server while it runs, including to delete clips and projects. Other computers can't reach it.</p>
+      </div>
+
+      <div class="panel">
+        <span class="lbl">Connect an app</span>
+        <p class="hint">Paste one of these into the app's MCP settings. Use HTTP if the app supports it. Stdio needs Node.js.</p>
+        <pre class="mcp-config" id="mcpConfig"></pre>
+        <div class="flex items-center gap-2">
+          <button type="button" class="btn btn-outline" id="mcpCopyHttp">Copy HTTP config</button>
+          <button type="button" class="btn btn-outline" id="mcpCopyStdio">Copy Stdio config</button>
+          <span class="hint" id="mcpCopyNote" role="status"></span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row-between">
+          <span class="lbl">Activity</span>
+          <button type="button" class="btn btn-ghost" id="mcpClearLog">Clear log</button>
+        </div>
+        <div class="mcp-log" id="mcpLog"></div>
+      </div>
+      </section>
+
       <section class="tab-page" id="tab-voice">
       <p class="hint page-sub">Sinhala or English text is voiced with Gemini and added to the timeline.</p>
 
@@ -698,6 +751,206 @@
         </div>
 
         <button type="button" id="ttsSaveOnlyBtn" class="btn btn-outline btn-sm self-start">Only save the audio file</button>
+      </div>
+      </section>
+
+      <section class="tab-page" id="tab-hopecore">
+      <p class="hint page-sub">Builds a vertical Hopecore / Hopelesscore edit: rounded card frame, expressive serif captions, black-screen beats, watermark and optional B-roll cutaways on Premiere Pro or DaVinci Resolve.</p>
+
+      <div class="panel" id="hcNoSegs" style="display:none;">
+        <div class="flex items-start gap-3"><svg class="i text-info mt-0.5"><use href="#i-info"/></svg><p class="hint">No transcript lines yet. Transcribe your timeline or import an .srt file first.</p></div>
+        <div class="flex gap-2">
+          <button type="button" class="btn btn-primary btn-sm" data-tab="generate">Transcribe first</button>
+          <button type="button" class="btn btn-outline btn-sm" data-tab="review">Open Review</button>
+        </div>
+      </div>
+
+      <div class="hc-stage">
+        <div class="hc-preview-wrap">
+          <canvas id="hcPreview" width="540" height="960" aria-label="Hopecore vertical frame preview"></canvas>
+        </div>
+        <div class="hc-preview-bar">
+          <button type="button" id="hcPlayPreviewBtn" class="btn btn-outline btn-xs">Play pop-in</button>
+          <button type="button" id="hcFrameGrabBtn" class="btn btn-ghost btn-xs ml-auto" title="Show the frame under the playhead inside the rounded card">Use current frame</button>
+        </div>
+        <p class="hint hc-meta" id="hcPreviewMeta"></p>
+      </div>
+
+      <div class="panel" id="hcLengthPanel">
+        <span class="panel-title">Video length</span>
+        <div class="seg" id="hcLengthSeg" role="group" aria-label="Video length">
+          <button type="button" class="seg-btn is-on" data-hclen="0">Full length</button>
+          <button type="button" class="seg-btn" data-hclen="-1">Auto</button>
+          <button type="button" class="seg-btn" data-hclen="15">About 15 s</button>
+          <button type="button" class="seg-btn" data-hclen="30">About 30 s</button>
+        </div>
+        <div id="hcPickRow" class="flex flex-col gap-2" hidden>
+          <p class="hint">AI finds the funniest exchanges and keeps each setup with its punchline and reaction. It cuts in the quiet moments, so the length follows the joke. The result goes on a new timeline.</p>
+          <div class="row-between">
+            <span class="hint" id="hcKeepInfo"></span>
+            <button type="button" id="hcPickBtn" class="btn btn-outline btn-sm">Plan the cut</button>
+          </div>
+          <p class="hint" id="hcPickStatus" role="status"></p>
+          <div class="row-between">
+            <div class="row-text">
+              <label class="row-title" for="hcOutroOn">End over B-roll</label>
+              <p class="hint" id="hcOutroInfo"></p>
+            </div>
+            <input type="checkbox" class="switch" id="hcOutroOn" checked />
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row-between">
+          <span class="panel-title">Auto-direct beats &amp; colours</span>
+          <div class="flex gap-2">
+            <button type="button" id="hcAutoAiBtn" class="btn btn-primary btn-sm">Auto-direct (AI)</button>
+            <button type="button" id="hcAutoOfflineBtn" class="btn btn-outline btn-sm" title="Apply fast offline rules with no API call">Offline</button>
+            <button type="button" id="hcClearBtn" class="btn btn-ghost btn-sm">Clear</button>
+          </div>
+        </div>
+        <p class="hint">Picks per-word colours (green punchlines, red italic+underlined negations, blue questions, yellow accents), oversized numbers, tilted hesitations, black-screen beats and B-roll moments. Uses Gemini when a key is saved, offline rules otherwise.</p>
+        <p class="hint" id="hcAiStatus" role="status"></p>
+      </div>
+
+      <div class="panel" id="hcEditorWrap">
+        <div class="panel-head">
+          <span class="panel-title">Line &amp; word director</span>
+          <button type="button" class="btn btn-ghost btn-xs ml-auto" data-tab="review">Edit timing in Review</button>
+        </div>
+        <div class="hc-lines" id="hcLineList"></div>
+        <div class="hc-inspector" id="hcLineInspector">
+          <div class="row-between">
+            <div class="seg seg-mini" id="hcModeSeg" role="tablist" aria-label="Line layout mode">
+              <button type="button" class="seg-btn is-on" data-hcmode="normal" role="tab">Card</button>
+              <button type="button" class="seg-btn" data-hcmode="black" role="tab">Black beat</button>
+              <button type="button" class="seg-btn" data-hcmode="arc" role="tab">Arched</button>
+            </div>
+            <label class="rv-hook ml-auto" id="hcKeepWrap" hidden><input type="checkbox" id="hcLineKeep" /> Keep</label>
+            <label class="rv-hook" id="hcZoomWrap" hidden><input type="checkbox" id="hcLineZoom" /> Zoom in</label>
+            <label class="rv-hook"><input type="checkbox" id="hcLineBroll" /> B-roll cutaway</label>
+          </div>
+          <p class="hint">Click a word below to change its colour or style.</p>
+          <div class="hc-words" id="hcWordChips"></div>
+          <div class="hc-word-bar" id="hcWordBar" style="display:none;">
+            <span class="lbl" id="hcWordTarget"></span>
+            <div class="hc-dots" id="hcWordColors" role="group" aria-label="Word colour">
+              <button type="button" class="hc-dot" data-hccol="white" style="--hc:#FFFFFF" title="White" aria-label="White"></button>
+              <button type="button" class="hc-dot" data-hccol="green" style="--hc:#00C224" title="Green (punchline / number)" aria-label="Green"></button>
+              <button type="button" class="hc-dot" data-hccol="red" style="--hc:#E51435" title="Red (negation)" aria-label="Red"></button>
+              <button type="button" class="hc-dot" data-hccol="blue" style="--hc:#0A84FF" title="Blue (question)" aria-label="Blue"></button>
+              <button type="button" class="hc-dot" data-hccol="yellow" style="--hc:#F0C419" title="Yellow (accent / philosophy)" aria-label="Yellow"></button>
+            </div>
+            <div class="flex gap-1 ml-auto">
+              <button type="button" class="btn btn-outline btn-xs hc-fx" id="hcWordBig" title="Make word oversized (~1.85x)">Big</button>
+              <button type="button" class="btn btn-outline btn-xs hc-fx" id="hcWordItalic" title="Italic with matching underline"><i>I</i><u>U</u></button>
+              <button type="button" class="btn btn-outline btn-xs hc-fx" id="hcWordTilt" title="Tilt word (-17 deg)">Tilt</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row-between">
+          <div class="row-text">
+            <label class="row-title" for="hcFrameOn">Rounded card frame &amp; watermark</label>
+            <p class="hint">Places a black rounded-window overlay above your footage (hidden automatically during Black beats).</p>
+          </div>
+          <input type="checkbox" class="switch" id="hcFrameOn" checked />
+        </div>
+        <div id="hcFrameOpts" class="flex flex-col gap-3">
+          <div class="field">
+            <label class="lbl" for="hcWatermark">Watermark inside card (optional)</label>
+            <input id="hcWatermark" class="input" type="text" placeholder="@yourhandle" aria-label="Watermark text" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="field">
+              <label class="lbl" for="hcCardW">Card width <span id="hcCardWVal" class="text-muted">90%</span></label>
+              <input type="range" id="hcCardW" min="75" max="98" step="1" value="90" />
+            </div>
+            <div class="field">
+              <label class="lbl" for="hcCardR">Corner radius <span id="hcCardRVal" class="text-muted">14%</span></label>
+              <input type="range" id="hcCardR" min="0" max="28" step="1" value="14" />
+            </div>
+          </div>
+          <div class="field">
+            <label class="lbl" for="hcWmOpa">Watermark opacity <span id="hcWmOpaVal" class="text-muted">65%</span></label>
+            <input type="range" id="hcWmOpa" min="15" max="100" step="5" value="65" />
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row-between">
+          <div class="row-text">
+            <label class="row-title" for="hcBrollOn">Auto B-roll cutaways</label>
+            <p class="hint">Places muted video clips from a local folder underneath the rounded frame on lines marked B-roll.</p>
+          </div>
+          <input type="checkbox" class="switch" id="hcBrollOn" checked />
+        </div>
+        <div id="hcBrollOpts" class="flex flex-col gap-2">
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="hcBrollPickBtn" class="btn btn-outline btn-sm"><svg class="i"><use href="#i-folder-open"/></svg>Choose B-roll folder…</button>
+            <button type="button" id="hcBrollOpenBtn" class="btn btn-ghost btn-sm" style="display:none;">Open folder</button>
+          </div>
+          <p class="hint" id="hcBrollInfo"></p>
+          <div class="field">
+            <label class="lbl" for="hcBrollLead">Clean B-roll reveal before text <span id="hcBrollLeadVal" class="text-muted">0.30 s</span></label>
+            <input type="range" id="hcBrollLead" min="0" max="0.6" step="0.05" value="0.3" />
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Typography &amp; pacing</span></div>
+        <div class="row-between">
+          <div class="row-text">
+            <label class="row-title" for="hcAdditive">Additive word pop-in</label>
+            <p class="hint">Hard-cut cumulative words (e.g. "Sometimes", then "it's", then "5").</p>
+          </div>
+          <input type="checkbox" class="switch" id="hcAdditive" checked />
+        </div>
+        <div class="row-between" id="hcTextLayersRow" hidden>
+          <div class="row-text">
+            <label class="row-title" for="hcTextLayers">Editable text layers (Text+)</label>
+            <p class="hint">Places each caption as one Text+ clip you can edit in the Inspector, instead of images.</p>
+          </div>
+          <input type="checkbox" class="switch" id="hcTextLayers" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="field">
+            <label class="lbl" for="hcFont">Serif font</label>
+            <div class="select-wrap"><select id="hcFont" class="input"><option value="georgia">Classic Serif (Georgia)</option><option value="playfair">Editorial Serif (Playfair)</option><option value="dmserif">Book Serif (DM Serif)</option></select><svg class="i"><use href="#i-chevron-down"/></svg></div>
+          </div>
+          <div class="field">
+            <label class="lbl" for="hcWordsPer">Words per group</label>
+            <input type="number" id="hcWordsPer" class="input input-num" value="3" min="1" max="8" />
+          </div>
+        </div>
+        <div class="field">
+          <label class="lbl" for="hcTextScale">Text size <span id="hcTextScaleVal" class="text-muted">100%</span></label>
+          <input type="range" id="hcTextScale" min="70" max="140" step="5" value="100" />
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="flex gap-2">
+          <button type="button" id="hcBuildBtn" class="btn btn-primary btn-lg btn-grow">Build Hopecore on timeline</button>
+          <button type="button" id="hcStopBtn" class="btn btn-outline btn-lg" style="display:none;">Stop</button>
+        </div>
+        <p class="hint">Creates fresh video tracks above your edit (B-roll, Rounded frame, Hopecore captions) so your clips and audio stay untouched.</p>
+        <div class="progress-wrap" id="hcProgressWrap" style="display:none;" role="status">
+          <div class="progress-line"><span class="spin"></span><span id="hcProgressLabel">Working…</span></div>
+        </div>
+        <div class="notice notice-positive" id="hcSuccessBanner" style="display:none;" role="status">
+          <svg class="i notice-ico"><use href="#i-circle-check"/></svg>
+          <div class="notice-body"><b>Hopecore edit added</b><div id="hcSuccessMsg" class="notice-msg"></div></div>
+        </div>
+        <div class="notice notice-negative" id="hcErrorBanner" style="display:none;" role="alert">
+          <svg class="i notice-ico"><use href="#i-triangle-alert"/></svg>
+          <div class="notice-body"><b>Couldn't build Hopecore edit</b><div id="hcErrorMsg" class="notice-msg"></div></div>
+        </div>
       </div>
       </section>
 
@@ -982,7 +1235,7 @@
         <div class="about">
           <div class="mark mark-lg" aria-hidden="true">උ</div>
           <div class="about-name">Upasirasi</div>
-          <div class="hint" id="aboutVersion">Version 0.0.9</div>
+          <div class="hint" id="aboutVersion">Version 0.0.10</div>
         </div>
         <div class="sec">
           <span class="sec-label">Source</span>
@@ -1057,10 +1310,16 @@
   <script src="js/silence.js"></script>
   <script src="js/history.js"></script>
   <script src="js/smarthooks.js"></script>
+  <script src="js/hopecut.js"></script>
+  <script src="js/hopecore.js"></script>
   <script src="js/elevenlabs.js"></script>
   <script src="js/fontscan.js"></script>
   <script src="js/captionstyles.js"></script>
   <script src="js/textlayers.js"></script>
+  <script src="js/mcp/protocol.js"></script>
+  <script src="js/mcp/resolve-tools.js"></script>
+  <script src="js/mcp/upasirasi-tools.js"></script>
+  <script src="js/mcp/ui.js"></script>
   <script src="js/main.js"></script>
   <script src="js/welcome.js"></script>
 </body>

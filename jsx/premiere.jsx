@@ -674,11 +674,12 @@ function ppGetFrameInfo() {
   try {
     var seq = _seq();
     if (!seq) return _res({ ok: false, code: "NO_SEQ", error: "No active sequence." });
-    var w = 1920, h = 1080, fps = 30, proj = "";
+    var w = 1920, h = 1080, fps = 30, proj = "", dur = 0;
     try { w = Number(seq.frameSizeHorizontal) || w; h = Number(seq.frameSizeVertical) || h; } catch (e) {}
     try { var tb = Number(seq.timebase); if (tb > 0) fps = 254016000000 / tb; } catch (e) {}
     try { proj = app.project.path || ""; } catch (e) {}
-    return _res({ ok: true, w: w, h: h, fps: fps, projectPath: proj });
+    try { dur = Number(seq.end) / 254016000000 || 0; } catch (e) {}
+    return _res({ ok: true, w: w, h: h, fps: fps, duration: dur, projectPath: proj });
   } catch (e) { return _res({ ok: false, error: String(e) }); }
 }
 
@@ -841,4 +842,125 @@ function ppAddAudioToTimeline(audioPath, trackIndex, timeSec) {
   } catch (e) {
     return _res({ ok: false, code: "AUDIO_ERR", error: String(e) });
   }
+}
+
+function ppPlaceSpanImage(jobJson) {
+  try {
+    var seq = _seq();
+    if (!seq) return _res({ ok: false, code: "NO_SEQ", error: "No active sequence." });
+    var job = JSON.parse(jobJson);
+    var bin = _captionBin(job.binName);
+    var item = null;
+    for (var b = 0; b < bin.children.numItems; b++) {
+      if (bin.children[b].name === job.name) { item = bin.children[b]; break; }
+    }
+    if (!item) return _res({ ok: false, error: job.name + ": not in bin" });
+    var track = seq.videoTracks[job.vTrack];
+    if (!track) return _res({ ok: false, code: "BAD_TRACK", error: "Video track V" + (job.vTrack + 1) + " doesn't exist." });
+    var t = new Time(); t.seconds = job.start;
+    try { track.overwriteClip(item, t); }
+    catch (e) { track.overwriteClip(item, job.start); }
+    var clip = null;
+    for (var k = track.clips.numItems - 1; k >= 0; k--) {
+      var c = track.clips[k];
+      if (Math.abs(c.start.seconds - job.start) < 0.05) { clip = c; break; }
+    }
+    if (!clip) return _res({ ok: false, error: "Placed overlay clip not found." });
+    try { var te = new Time(); te.seconds = job.end; clip.end = te; } catch (e) { try { clip.end = job.end; } catch (e2) {} }
+    return _res({ ok: true, placed: 1 });
+  } catch (e) { return _res({ ok: false, code: "SPAN_ERR", error: String(e) }); }
+}
+
+function _ppClipSize(item) {
+  try {
+    var meta = item.getProjectMetadata ? item.getProjectMetadata() : "";
+    var m = /Column\.Intrinsic\.VideoInfo[^>]*>\s*(\d+)\s*x\s*(\d+)/i.exec(meta);
+    if (m) return { w: Number(m[1]), h: Number(m[2]) };
+  } catch (e) {}
+  return null;
+}
+
+function ppPlaceBroll(jobJson) {
+  var seq = _seq();
+  if (!seq) return _res({ ok: false, code: "NO_SEQ", error: "No active sequence." });
+  var job = JSON.parse(jobJson);
+  var track = seq.videoTracks[job.vTrack];
+  if (!track) return _res({ ok: false, code: "BAD_TRACK", error: "Video track V" + (job.vTrack + 1) + " doesn't exist." });
+  var bin = _captionBin(job.binName);
+  var byName = {};
+  for (var b = 0; b < bin.children.numItems; b++) byName[bin.children[b].name] = bin.children[b];
+
+  var seqW = 1080, seqH = 1920;
+  try { seqW = Number(seq.frameSizeHorizontal) || seqW; seqH = Number(seq.frameSizeVertical) || seqH; } catch (e) {}
+  var cardW = seqW * (job.cardWFrac || 0.9), cardH = job.cardHFrac ? seqH * job.cardHFrac : Math.min(seqH * 0.86, cardW * 0.94);
+
+  var aLocks = [];
+  for (var ai = 0; ai < seq.audioTracks.numTracks; ai++) {
+    var was = false;
+    try { was = seq.audioTracks[ai].isLocked(); } catch (e) {}
+    aLocks.push(was);
+    try { seq.audioTracks[ai].setLocked(1); } catch (e) {}
+  }
+
+  var placed = 0, failed = [];
+  try {
+    for (var i = 0; i < job.items.length; i++) {
+      var it = job.items[i];
+      var item = byName[it.name];
+      if (!item) { failed.push(it.name + ": not in bin"); continue; }
+      var dur = Math.max(0.1, it.end - it.start);
+      var inSec = it.inSec || 0;
+      var clipLen = 0;
+      try { var ot = item.getOutPoint(1); if (ot && ot.seconds > 0) clipLen = ot.seconds; } catch (e) {}
+      if (clipLen > 0 && inSec >= clipLen - 0.15) inSec = 0;
+      var cur = it.start;
+      var loops = 0;
+      while (cur < it.end - 0.04 && loops < 8) {
+        loops++;
+        var rem = it.end - cur;
+        var segIn = loops === 1 ? inSec : 0;
+        try {
+          var ti = new Time(); ti.seconds = segIn;
+          var to = new Time(); to.seconds = segIn + rem;
+          item.setInPoint(ti, 1);
+          item.setOutPoint(to, 1);
+        } catch (e) {}
+        var t = new Time(); t.seconds = cur;
+        try { track.overwriteClip(item, t); }
+        catch (e) {
+          try { track.overwriteClip(item, cur); }
+          catch (e2) { failed.push(it.name + ": " + e2); break; }
+        }
+        try { item.clearInPoint(); item.clearOutPoint(); } catch (e) {}
+        var clip = null;
+        for (var k = track.clips.numItems - 1; k >= 0; k--) {
+          var c = track.clips[k];
+          if (Math.abs(c.start.seconds - cur) < 0.05) { clip = c; break; }
+        }
+        if (!clip) { failed.push(it.name + ": placed clip not found"); break; }
+        if (clip.end.seconds > it.end + 0.01) {
+          try { var te = new Time(); te.seconds = it.end; clip.end = te; } catch (e) { try { clip.end = it.end; } catch (e2) {} }
+        }
+        try {
+          var sz = _ppClipSize(item);
+          if (sz && sz.w > 0 && sz.h > 0) {
+            var fitScale = Math.max(cardW / sz.w, cardH / sz.h) * 100;
+            var mo = _findComponent(clip, "AE.ADBE Motion", ["Motion"]);
+            var sc = _findParam(mo, 1, ["Scale"]);
+            if (sc && fitScale > 10) sc.setValue(Math.round(fitScale * 10) / 10, true);
+          }
+        } catch (e) {}
+        placed++;
+        var actualEnd = cur + rem;
+        try { actualEnd = clip.end.seconds; } catch (e) {}
+        if (actualEnd <= cur + 0.04) break;
+        cur = actualEnd;
+      }
+    }
+  } finally {
+    for (var aj = 0; aj < aLocks.length; aj++) {
+      try { seq.audioTracks[aj].setLocked(aLocks[aj] ? 1 : 0); } catch (e) {}
+    }
+  }
+  return _res({ ok: placed > 0 || !job.items.length, placed: placed, failed: failed });
 }

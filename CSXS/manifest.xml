@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ExtensionManifest Version="7.0" ExtensionBundleId="io.github.l4km47.upasirasi"
-    ExtensionBundleVersion="0.0.9" ExtensionBundleName="Upasirasi"
+    ExtensionBundleVersion="0.0.10" ExtensionBundleName="Upasirasi"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="io.github.l4km47.upasirasi.panel" Version="0.0.9" />
+    <Extension Id="io.github.l4km47.upasirasi.panel" Version="0.0.10" />
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

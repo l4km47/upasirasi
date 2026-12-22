@@ -13,6 +13,11 @@ Transcribe the timeline, fix the text, then put it back as captions or styled ca
 - Styled captions highlight each word as it is spoken, in a colour per voice
 - The style preview plays your own lines over a frame from your video
 - Place each voice on its own video track, or pick an existing track per voice
+- Find hooks: AI or offline rules mark the strong lines and give each a hook style
+- Transcripts are saved per project and timeline, so you can open an earlier one again
+- In Resolve, captions can be Text+ titles you edit in the Inspector
+- Hopecore video: build a vertical edit with a card frame, coloured captions, black beats and B-roll
+- MCP server: let AI apps control Resolve and the panel
 
 ## Install
 
@@ -58,6 +63,29 @@ curl -fsSL https://raw.githubusercontent.com/l4km47/upasirasi/main/install.sh | 
 - Premiere Pro 2019 or newer, or DaVinci Resolve Studio 18 or newer (the free Resolve can't run plugins)
 - A Gemini or ElevenLabs API key, or the offline model (download it from the setup guide)
 - Optional: an NVIDIA graphics card with driver 528 or newer, for faster offline transcription on Windows
+
+## Hopecore video
+
+Open it from the ... menu > Hopecore video, after you have a transcript.
+
+- Auto-direct picks the word colours, big words, black beats and B-roll lines, with AI or offline rules. Click any word to change it.
+- Video length, Resolve only: keep the full timeline, or let AI plan a short cut. The cut is built as a new timeline, so the original stays as it is.
+- B-roll clips come from a folder you choose and are placed without sound.
+- The card frame, watermark, fonts and text size can be changed.
+- Editable text layers (Text+), Resolve only: each caption is one title clip you can edit in the Inspector. When it is off, captions are placed as images. The card frame is always an image.
+
+AI planning and AI Auto-direct need a Gemini API key.
+
+## MCP server (Resolve)
+
+Lets AI apps on your computer control DaVinci Resolve and the panel. Open the ... menu > MCP server and press Start. It is off until you start it.
+
+- HTTP: `http://127.0.0.1:47832/mcp`
+- Stdio: `mcp/stdio-bridge.js`, needs Node.js
+
+Copy the settings for your app from the same page. The panel has to stay open while you use it.
+
+There is no password. While it runs, any program on your computer can use it, including to delete clips and projects. Other computers can't reach it.
 
 ## Transcription engines
 
