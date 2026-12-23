@@ -70,6 +70,7 @@ Open it from the ... menu > Hopecore video, after you have a transcript.
 
 - Auto-direct picks the word colours, big words, black beats and B-roll lines, with AI or offline rules. Click any word to change it.
 - Video length, Resolve only: keep the full timeline, or let AI plan a short cut. The cut is built as a new timeline, so the original stays as it is.
+- When voices talk over each other, each caption gets its own track and they are stacked inside the card. Black beats and arched lines are shown as normal captions while another voice is talking.
 - B-roll clips come from a folder you choose and are placed without sound.
 - The card frame, watermark, fonts and text size can be changed.
 - Editable text layers (Text+), Resolve only: each caption is one title clip you can edit in the Inspector. When it is off, captions are placed as images. The card frame is always an image.

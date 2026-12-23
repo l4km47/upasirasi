@@ -621,7 +621,7 @@
     ctx.restore();
   }
 
-  function hcDrawNormalCue(ctx, W, H, rect, words, wStyles, shownCount, opts) {
+  function hcDrawNormalCue(ctx, W, H, rect, words, wStyles, shownCount, opts, slot, slots) {
     if (!words.length) return;
     var scaleMul = ((opts.textScale != null ? opts.textScale : _hcState.textScale) || 100) / 100;
     var maxW = rect.w * 0.86;
@@ -675,13 +675,14 @@
       tries++;
     }
     var totalH = lay.lines.reduce(function (acc, ln) { return acc + ln.maxFs * 1.06; }, 0);
-    if (totalH > rect.h * 0.68) {
-      baseFs *= (rect.h * 0.68) / totalH;
+    var share = slots > 1 ? 0.76 / slots : 0, maxH = rect.h * (share ? share * 0.88 : 0.68);
+    if (totalH > maxH) {
+      baseFs *= maxH / totalH;
       lay = buildLines(baseFs);
       totalH = lay.lines.reduce(function (acc, ln) { return acc + ln.maxFs * 1.06; }, 0);
     }
 
-    var centerY = rect.y + rect.h * 0.43;
+    var centerY = rect.y + rect.h * (share ? 0.07 + share * (slot + 0.5) : 0.43);
     var y = centerY - totalH / 2;
 
     lay.lines.forEach(function (ln, li) {
@@ -710,18 +711,57 @@
       hcDrawArchedText(ctx, W, H, rect, cue.words, cue.wStyles, shownCount, opts);
       return;
     }
-    hcDrawNormalCue(ctx, W, H, rect, cue.words, cue.wStyles, shownCount, opts);
+    hcDrawNormalCue(ctx, W, H, rect, cue.words, cue.wStyles, shownCount, opts, cue.slot, cue.slots);
+  }
+
+  function hcLayers(segs) {
+    var items = [], plan = {}, ends = [], home = {}, group = [], until = -1;
+    segs.forEach(function (seg, i) {
+      var words = hcWordsOf(seg), n = words.length;
+      if (!n || !(seg.end > seg.start)) return;
+      var text = words.join(" "), timed = seg.words && seg.words.length === n;
+      items.push({
+        i: i, voice: seg.speaker || "", start: seg.start, end: seg.end,
+        last: timed ? seg.words[n - 1].start : seg.start + (seg.end - seg.start) * (text.length - words[n - 1].length) / text.length
+      });
+    });
+    items.sort(function (a, b) { return a.start - b.start || a.i - b.i; });
+    items.forEach(function (a, k) {
+      for (var j = k + 1; j < items.length && items[j].start < a.end; j++) {
+        var b = items[j];
+        if (a.end - b.start <= 0.2 && b.end >= a.end && a.last <= b.start - 0.1) a.end = b.start;
+      }
+    });
+    var close = function () {
+      var used = [];
+      group.forEach(function (x) { if (used.indexOf(x.layer) < 0) used.push(x.layer); });
+      used.sort(function (a, b) { return a - b; });
+      group.forEach(function (x) { plan[x.i] = { layer: x.layer, slot: used.indexOf(x.layer), slots: used.length, end: x.end }; });
+      group = [];
+    };
+    items.forEach(function (a) {
+      var open = function (l) { return !(ends[l] > a.start + 1e-6); };
+      var l = home[a.voice];
+      if (l == null || !open(l)) { l = 0; while (!open(l)) l++; }
+      a.layer = home[a.voice] = l;
+      ends[l] = a.end;
+      if (a.start >= until - 1e-6) close();
+      group.push(a);
+      until = Math.max(until, a.end);
+    });
+    close();
+    return plan;
   }
 
   function hcBuildCues(segs, opts) {
-    var cues = [];
+    var cues = [], layers = hcLayers(segs);
     segs.forEach(function (seg, segIdx) {
       var words = hcWordsOf(seg);
       if (!words.length || !(seg.end > seg.start)) return;
-      var hc = hcEnsureMeta(seg);
+      var hc = hcEnsureMeta(seg), lay = layers[segIdx], segEnd = lay.end, mode = lay.slots > 1 ? "normal" : hc.mode;
       var wt = seg.words && seg.words.length === words.length && seg.words.every(function (w, k) { return w.end >= w.start; }) ? seg.words : null;
 
-      var per = hcGroupSize(words.length, hc.mode, opts.wordsPerGroup || _hcState.wordsPerGroup);
+      var per = hcGroupSize(words.length, mode, opts.wordsPerGroup || _hcState.wordsPerGroup);
       var totalChars = Math.max(1, words.join(" ").length);
       var atChar = 0;
 
@@ -734,11 +774,11 @@
         if (wt) {
           starts = wt.slice(i, i + per).map(function (w) { return w.start; });
           s = i === 0 ? seg.start : starts[0];
-          e = isLast ? seg.end : wt[i + per].start;
+          e = isLast ? segEnd : wt[i + per].start;
           starts[0] = s;
         } else {
-          s = seg.start + (seg.end - seg.start) * atChar / totalChars;
-          e = isLast ? seg.end : seg.start + (seg.end - seg.start) * Math.min(1, (atChar + len) / totalChars);
+          s = seg.start + (segEnd - seg.start) * atChar / totalChars;
+          e = isLast ? segEnd : seg.start + (segEnd - seg.start) * Math.min(1, (atChar + len) / totalChars);
           var subChars = Math.max(1, part.join(" ").length), subAt = 0;
           starts = part.map(function (w) {
             var t = s + (e - s) * subAt / subChars;
@@ -753,7 +793,10 @@
           words: part,
           wStyles: partStyles,
           starts: starts,
-          mode: hc.mode,
+          mode: mode,
+          layer: lay.layer,
+          slot: lay.slot,
+          slots: lay.slots,
           broll: hc.broll
         });
         atChar += len;
@@ -777,7 +820,12 @@
     var min = 0.5 / fps;
     steps = steps.filter(function (s) { return s.end - s.start >= min; });
     steps.sort(function (a, b) { return a.start - b.start || a.ci - b.ci || a.step - b.step; });
-    for (var i = 0; i + 1 < steps.length; i++) steps[i].end = Math.min(steps[i].end, steps[i + 1].start);
+    var next = {};
+    for (var i = steps.length - 1; i >= 0; i--) {
+      var l = steps[i].cue.layer || 0;
+      if (next[l] != null) steps[i].end = Math.min(steps[i].end, next[l]);
+      next[l] = steps[i].start;
+    }
     return steps.filter(function (s) { return s.end - s.start >= min; });
   }
 
@@ -825,7 +873,7 @@
     steps.forEach(function (s) {
       var it = byCue[s.ci];
       if (!it) {
-        it = byCue[s.ci] = { start: s.start, end: s.end, motion: null, spec: { W: W, H: H, black: s.cue.mode === "black", text: s.cue.words.join(" "), reveal: [], pieces: hcTextPieces(ctx, W, H, s.cue, opts) } };
+        it = byCue[s.ci] = { layer: s.cue.layer || 0, start: s.start, end: s.end, motion: null, spec: { W: W, H: H, black: s.cue.mode === "black", text: s.cue.words.join(" "), reveal: [], pieces: hcTextPieces(ctx, W, H, s.cue, opts) } };
         items.push(it);
       }
       it.end = Math.max(it.end, s.end);
@@ -884,7 +932,9 @@
 
     var seg = currentSegments[_hcState.selLine];
     var hc = seg ? hcEnsureMeta(seg) : null;
-    var isBlack = hc && hc.mode === "black";
+    var cues = seg ? hcBuildCues(currentSegments, _hcState) : [];
+    var cue = cues.filter(function (c) { return c.segIdx === _hcState.selLine; })[0];
+    var isBlack = cue ? cue.mode === "black" : hc && hc.mode === "black";
 
     if (!isBlack) {
       if (_hcState.bgImage) {
@@ -916,8 +966,7 @@
       }
     }
 
-    var cue;
-    if (seg) {
+    if (!cue && seg) {
       var words = hcWordsOf(seg);
       var groupLimit = hcGroupSize(words.length, hc.mode, _hcState.wordsPerGroup);
       cue = {
@@ -925,7 +974,7 @@
         wStyles: hc.words.slice(0, groupLimit),
         mode: hc.mode
       };
-    } else {
+    } else if (!cue) {
       cue = {
         words: ["Sometimes", "it’s", "5"],
         wStyles: [
@@ -938,6 +987,14 @@
     }
 
     var shown = shownOverride != null ? shownOverride : cue.words.length;
+    if (cue.slots > 1) {
+      var drawn = {};
+      cues.forEach(function (c) {
+        if (c.layer === cue.layer || drawn[c.layer] || !(c.start < cue.end && c.end > cue.start)) return;
+        drawn[c.layer] = true;
+        hcDrawCue(ctx, W, H, c, c.words.length, _hcState);
+      });
+    }
     hcDrawCue(ctx, W, H, cue, shown, _hcState);
 
     var meta = $("hcPreviewMeta");
@@ -948,6 +1005,7 @@
         if (hc.mode === "black") tags.push("Black beat");
         else if (hc.mode === "arc") tags.push("Arched");
         if (hc.broll) tags.push("B-roll");
+        if (cue.slots > 1) tags.push("Another voice talks here" + (hc.mode !== "normal" ? ", so it's shown as Card" : ""));
         meta.textContent = "Line " + (_hcState.selLine + 1) + " of " + currentSegments.length + " · " + tags.join(" · ");
       }
     }
@@ -965,7 +1023,8 @@
     var seg = currentSegments[_hcState.selLine];
     var words = seg ? hcWordsOf(seg) : ["Sometimes", "it’s", "5"];
     var hc = seg ? hcEnsureMeta(seg) : { mode: "normal" };
-    var maxW = hcGroupSize(words.length, hc.mode, _hcState.wordsPerGroup);
+    var first = seg ? hcBuildCues(currentSegments, _hcState).filter(function (c) { return c.segIdx === _hcState.selLine; })[0] : null;
+    var maxW = first ? first.words.length : hcGroupSize(words.length, hc.mode, _hcState.wordsPerGroup);
     if (maxW <= 1) { hcRenderPreview(); return; }
     _hcState.playing = true;
     _hcState.playStep = 1;
@@ -1174,7 +1233,11 @@
     var out = [];
     ranges.forEach(function (r) {
       var from = r.startFrame / fps, to = (r.startFrame + r.frames) / fps, shift = r.at / fps - from;
-      r.lines.forEach(function (i) {
+      var heard = segs.map(function (s, i) { return i; }).filter(function (i) {
+        var s = segs[i];
+        return r.lines.indexOf(i) >= 0 || (s.end > s.start && Math.min(to, s.end) - Math.max(from, s.start) >= 0.6 * (s.end - s.start));
+      });
+      heard.forEach(function (i) {
         var s = segs[i], a = Math.max(from, s.start), b = Math.min(to, s.end), o = copySegment(s);
         if (b - a < 0.05) return;
         o.start = a + shift; o.end = b + shift;
@@ -1449,7 +1512,7 @@
         var fname = "HC_" + jobId + "_" + _csTag(st.ci, 4) + "_" + _csTag(st.step, 2) + ".png";
         var fpath = _hcpath.join(outDir, fname);
         _hcfs.writeFileSync(fpath, Buffer.from(canvas.toDataURL("image/png").split(",")[1], "base64"));
-        capItems.push({ name: fname, path: fpath, start: st.start, end: st.end });
+        capItems.push({ layer: st.cue.layer || 0, name: fname, path: fpath, start: st.start, end: st.end });
         if (fi % 6 === 0 || fi === frameSteps.length - 1) {
           hcStatus("Drawing Hopecore captions… " + (fi + 1) + " / " + frameSteps.length, "busy");
           await new Promise(function (r) { setTimeout(r, 0); });
@@ -1457,7 +1520,7 @@
       }
 
       var trackSummary = [];
-      var brollTrack = -1, frameTrack = -1, capTrack = -1;
+      var brollTrack = -1, frameTrack = -1, capTracks = [];
       if (brollPlan.length) {
         hcStatus("Adding B-roll video track…", "busy");
         brollTrack = await _newVideoTrack();
@@ -1466,8 +1529,11 @@
         hcStatus("Adding card frame video track…", "busy");
         frameTrack = await _newVideoTrack();
       }
-      hcStatus("Adding Hopecore captions track…", "busy");
-      capTrack = await _newVideoTrack();
+      var capLayers = [];
+      capItems.forEach(function (c) { if (capLayers.indexOf(c.layer) < 0) capLayers.push(c.layer); });
+      capLayers.sort(function (a, b) { return a - b; });
+      hcStatus(capLayers.length > 1 ? "Adding " + capLayers.length + " Hopecore caption tracks…" : "Adding Hopecore captions track…", "busy");
+      for (var tl = 0; tl < capLayers.length; tl++) capTracks.push(await _newVideoTrack());
 
       if (brollTrack >= 0) {
         if (_hcState.cancel) throw { stopped: true };
@@ -1514,24 +1580,28 @@
         trackSummary.push("Card frame on V" + (frameTrack + 1));
       }
 
-      var placed = 0, capFailed = [];
-      for (var ci2 = 0; ci2 < capItems.length; ci2 += 20) {
-        if (_hcState.cancel) throw { stopped: true };
-        var batch = capItems.slice(ci2, ci2 + 20).map(function (p) { return asText ? p : { name: p.name, start: p.start, end: p.end, motion: null }; });
-        hcStatus("Placing Hopecore captions on V" + (capTrack + 1) + "… " + Math.min(capItems.length, ci2 + batch.length) + " / " + capItems.length, "busy");
-        var pRes = asText ? await callJsx("ppTextPlace('" + esc(JSON.stringify({ vTrack: capTrack, prefix: "HC_" + jobId, items: batch })) + "')") : await callJsx("ppCaptionPlace('" + esc(JSON.stringify({
-          binName: binName,
-          vTrack: capTrack,
-          motionOn: false,
-          items: batch
-        })) + "')");
-        if (!pRes || (!pRes.ok && !pRes.placed)) throw new Error((pRes && (pRes.error || (pRes.failed && pRes.failed[0]))) || "Couldn't place Hopecore captions.");
-        placed += pRes.placed || 0;
-        capFailed = capFailed.concat(pRes.failed || []);
-        if (pRes.motionWarn && warnings.indexOf(pRes.motionWarn) < 0) warnings.push(pRes.motionWarn);
+      var placed = 0, capFailed = [], done = [];
+      for (var cl = 0; cl < capLayers.length; cl++) {
+        var capTrack = capTracks[cl], layerItems = capItems.filter(function (c) { return c.layer === capLayers[cl]; }), before = placed;
+        for (var ci2 = 0; ci2 < layerItems.length; ci2 += 20) {
+          if (_hcState.cancel) throw { stopped: true };
+          var batch = layerItems.slice(ci2, ci2 + 20).map(function (p) { return asText ? p : { name: p.name, start: p.start, end: p.end, motion: null }; });
+          hcStatus("Placing Hopecore captions on V" + (capTrack + 1) + "… " + Math.min(layerItems.length, ci2 + batch.length) + " / " + layerItems.length, "busy");
+          var pRes = asText ? await callJsx("ppTextPlace('" + esc(JSON.stringify({ vTrack: capTrack, prefix: "HC_" + jobId, items: batch })) + "')") : await callJsx("ppCaptionPlace('" + esc(JSON.stringify({
+            binName: binName,
+            vTrack: capTrack,
+            motionOn: false,
+            items: batch
+          })) + "')");
+          if (!pRes || (!pRes.ok && !pRes.placed)) throw new Error((pRes && (pRes.error || (pRes.failed && pRes.failed[0]))) || "Couldn't place Hopecore captions.");
+          placed += pRes.placed || 0;
+          capFailed = capFailed.concat(pRes.failed || []);
+          if (pRes.motionWarn && warnings.indexOf(pRes.motionWarn) < 0) warnings.push(pRes.motionWarn);
+        }
+        done.push((asText ? "Text layers (" : "Captions (") + (placed - before) + ") on V" + (capTrack + 1));
       }
       if (capFailed.length) warnings.push(capFailed.length + " caption" + (capFailed.length === 1 ? "" : "s") + " couldn't be placed (" + capFailed[0] + ")");
-      trackSummary.push((asText ? "Text layers (" : "Captions (") + placed + ") on V" + (capTrack + 1));
+      trackSummary = trackSummary.concat(done);
 
       try { refreshVideoTracks(false); } catch (e) {}
       hcStatus((short ? "Built a " + (short.frames / fps).toFixed(1) + " s video with " + ranges.length + " scene" + (ranges.length === 1 ? "" : "s") + " on the new timeline " + short.name + ": " : "Built Hopecore edit: ") + trackSummary.join(" · ") + "." + (warnings.length ? " " + warnings.join(". ") + "." : "") + " Files saved in " + outDir + ".", "ok");
@@ -1876,6 +1946,7 @@
   window.hcDirectOffline = hcDirectOffline;
   window.hcApplyDirectives = hcApplyDirectives;
   window.hcBuildCues = hcBuildCues;
+  window.hcLayers = hcLayers;
   window.hcTextItems = hcTextItems;
   window.hcBuildBrollPlan = hcBuildBrollPlan;
   window.hcCardRect = hcCardRect;
